@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI System Governance Passport | CloudPedagogy</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header>
+        <div class="left">
+          <a href="https://www.cloudpedagogy.com/" target="_blank" class="brand-link">CloudPedagogy</a>
+        </div>
+        <div class="actions">
+          <button id="load-demo">Load Demo</button>
+          <button id="reset-passport">Reset</button>
+          <button id="import-json">Import JSON</button>
+          <button id="export-json">Export JSON</button>
+          <button id="export-markdown" class="primary">Export Markdown</button>
+        </div>
+      </header>
+      <main>
+        <section class="editor-pane" id="editor-root">
+          <!-- Editor cards will be injected here -->
+        </section>
+        <section class="preview-pane">
+          <div class="preview-content" id="preview-root">
+            <!-- Preview content will be injected here -->
+          </div>
+        </section>
+      </main>
+    </div>
+    <input type="file" id="file-input" class="hidden" accept=".json" />
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
