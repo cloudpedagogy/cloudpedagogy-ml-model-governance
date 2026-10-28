@@ -1,66 +1,73 @@
 import type { GovernancePassport } from './types';
+import { safeFormatDate } from './security';
 
 export function generateMarkdown(passport: GovernancePassport): string {
   let md = `# AI System Governance Passport\n\n`;
-  md += `**System ID:** ${passport.id}\n`;
-  md += `**Created:** ${new Date(passport.createdAt).toLocaleDateString()}\n`;
-  md += `**Last Updated:** ${new Date(passport.updatedAt).toLocaleDateString()}\n\n`;
+  md += `**System ID:** ${passport.id || 'N/A'}\n`;
+  md += `**Created:** ${safeFormatDate(passport.createdAt)}\n`;
+  md += `**Last Updated:** ${safeFormatDate(passport.updatedAt)}\n\n`;
 
   // Identity
+  const identity = passport.identity || ({} as any);
   md += `## System Identity\n\n`;
-  md += `**System Name:** ${passport.identity.systemName || 'N/A'}\n`;
-  md += `**Owner:** ${passport.identity.owner || 'N/A'}\n`;
-  md += `**Purpose:** ${passport.identity.purpose || 'N/A'}\n`;
-  md += `**Intended Users:** ${passport.identity.intendedUsers || 'N/A'}\n`;
-  md += `**Allowed Use:** ${passport.identity.allowedUse || 'N/A'}\n`;
-  md += `**Disallowed Use:** ${passport.identity.disallowedUse || 'N/A'}\n\n`;
+  md += `**System Name:** ${identity.systemName || 'N/A'}\n`;
+  md += `**Owner:** ${identity.owner || 'N/A'}\n`;
+  md += `**Purpose:** ${identity.purpose || 'N/A'}\n`;
+  md += `**Intended Users:** ${identity.intendedUsers || 'N/A'}\n`;
+  md += `**Allowed Use:** ${identity.allowedUse || 'N/A'}\n`;
+  md += `**Disallowed Use:** ${identity.disallowedUse || 'N/A'}\n\n`;
 
   // Model
+  const model = passport.model || ({} as any);
   md += `## Model Details\n\n`;
-  md += `**Model Type:** ${passport.model.modelType || 'N/A'}\n`;
-  md += `**Provider:** ${passport.model.provider || 'N/A'}\n`;
-  md += `**Version:** ${passport.model.version || 'N/A'}\n`;
-  md += `**Performance Notes:** ${passport.model.performanceNotes || 'N/A'}\n`;
-  md += `**Limitations:** ${passport.model.limitations || 'N/A'}\n`;
-  md += `**Safety Notes:** ${passport.model.safetyNotes || 'N/A'}\n`;
-  md += `**Transparency Notes:** ${passport.model.transparencyNotes || 'N/A'}\n\n`;
+  md += `**Model Type:** ${model.modelType || 'N/A'}\n`;
+  md += `**Provider:** ${model.provider || 'N/A'}\n`;
+  md += `**Version:** ${model.version || 'N/A'}\n`;
+  md += `**Performance Notes:** ${model.performanceNotes || 'N/A'}\n`;
+  md += `**Limitations:** ${model.limitations || 'N/A'}\n`;
+  md += `**Safety Notes:** ${model.safetyNotes || 'N/A'}\n`;
+  md += `**Transparency Notes:** ${model.transparencyNotes || 'N/A'}\n\n`;
 
   // Data
+  const data = passport.data || ({} as any);
   md += `## Data Context\n\n`;
-  md += `**Sources:** ${passport.data.sources || 'N/A'}\n`;
-  md += `**Sensitivity:** ${passport.data.sensitivity || 'N/A'}\n`;
-  md += `**Provenance:** ${passport.data.provenance || 'N/A'}\n`;
-  md += `**Bias Risks:** ${passport.data.biasRisks || 'N/A'}\n`;
-  md += `**Data Quality Notes:** ${passport.data.dataQualityNotes || 'N/A'}\n`;
-  md += `**Privacy Notes:** ${passport.data.privacyNotes || 'N/A'}\n\n`;
+  md += `**Sources:** ${data.sources || 'N/A'}\n`;
+  md += `**Sensitivity:** ${data.sensitivity || 'N/A'}\n`;
+  md += `**Provenance:** ${data.provenance || 'N/A'}\n`;
+  md += `**Bias Risks:** ${data.biasRisks || 'N/A'}\n`;
+  md += `**Data Quality Notes:** ${data.dataQualityNotes || 'N/A'}\n`;
+  md += `**Privacy Notes:** ${data.privacyNotes || 'N/A'}\n\n`;
 
   // Risk
+  const risk = passport.risk || ({} as any);
   md += `## Risk and Impact\n\n`;
-  md += `**Bias and Fairness:** ${passport.risk.biasFairness || 'N/A'}\n`;
-  md += `**Privacy:** ${passport.risk.privacy || 'N/A'}\n`;
-  md += `**Safety:** ${passport.risk.safety || 'N/A'}\n`;
-  md += `**Misuse:** ${passport.risk.misuse || 'N/A'}\n`;
-  md += `**Over-reliance:** ${passport.risk.overReliance || 'N/A'}\n`;
-  md += `**System Drift:** ${passport.risk.systemDrift || 'N/A'}\n`;
-  md += `**Impacted Groups:** ${passport.risk.impactedGroups || 'N/A'}\n`;
-  md += `**Mitigations:** ${passport.risk.mitigations || 'N/A'}\n\n`;
+  md += `**Bias and Fairness:** ${risk.biasFairness || 'N/A'}\n`;
+  md += `**Privacy:** ${risk.privacy || 'N/A'}\n`;
+  md += `**Safety:** ${risk.safety || 'N/A'}\n`;
+  md += `**Misuse:** ${risk.misuse || 'N/A'}\n`;
+  md += `**Over-reliance:** ${risk.overReliance || 'N/A'}\n`;
+  md += `**System Drift:** ${risk.systemDrift || 'N/A'}\n`;
+  md += `**Impacted Groups:** ${risk.impactedGroups || 'N/A'}\n`;
+  md += `**Mitigations:** ${risk.mitigations || 'N/A'}\n\n`;
 
   // Governance
+  const governance = passport.governance || ({} as any);
   md += `## Governance and Oversight\n\n`;
-  md += `**Human Oversight:** ${passport.governance.humanOversight || 'N/A'}\n`;
-  md += `**Decision Boundaries:** ${passport.governance.decisionBoundaries || 'N/A'}\n`;
-  md += `**Escalation Rules:** ${passport.governance.escalationRules || 'N/A'}\n`;
-  md += `**Accountability Owner:** ${passport.governance.accountabilityOwner || 'N/A'}\n`;
-  md += `**Approval Status:** ${passport.governance.approvalStatus || 'N/A'}\n`;
-  md += `**Review Frequency:** ${passport.governance.reviewFrequency || 'N/A'}\n\n`;
+  md += `**Human Oversight:** ${governance.humanOversight || 'N/A'}\n`;
+  md += `**Decision Boundaries:** ${governance.decisionBoundaries || 'N/A'}\n`;
+  md += `**Escalation Rules:** ${governance.escalationRules || 'N/A'}\n`;
+  md += `**Accountability Owner:** ${governance.accountabilityOwner || 'N/A'}\n`;
+  md += `**Approval Status:** ${governance.approvalStatus || 'N/A'}\n`;
+  md += `**Review Frequency:** ${governance.reviewFrequency || 'N/A'}\n\n`;
 
   // Lifecycle
+  const lifecycle = passport.lifecycle || ({} as any);
   md += `## Lifecycle and Review\n\n`;
-  md += `**Last Review Date:** ${passport.lifecycle.lastReviewDate || 'N/A'}\n`;
-  md += `**Next Review Date:** ${passport.lifecycle.nextReviewDate || 'N/A'}\n`;
-  md += `**Changes:** ${passport.lifecycle.changes || 'N/A'}\n`;
-  md += `**Incidents:** ${passport.lifecycle.incidents || 'N/A'}\n`;
-  md += `**Retirement Plan:** ${passport.lifecycle.retirementPlan || 'N/A'}\n\n`;
+  md += `**Last Review Date:** ${safeFormatDate(lifecycle.lastReviewDate)}\n`;
+  md += `**Next Review Date:** ${safeFormatDate(lifecycle.nextReviewDate)}\n`;
+  md += `**Changes:** ${lifecycle.changes || 'N/A'}\n`;
+  md += `**Incidents:** ${lifecycle.incidents || 'N/A'}\n`;
+  md += `**Retirement Plan:** ${lifecycle.retirementPlan || 'N/A'}\n\n`;
 
   // Optional Notes
   if (passport.capabilityNotes || passport.governanceNotes) {
@@ -69,7 +76,7 @@ export function generateMarkdown(passport: GovernancePassport): string {
     if (passport.governanceNotes) md += `### Governance Notes\n${passport.governanceNotes}\n\n`;
   }
 
-  md += `---\n*Generated by CloudPedagogy AI System Governance Passport*`;
+  md += `---\n*Generated by CloudPedagogy AI System Governance Passport*\n`;
 
   return md;
 }

@@ -1,11 +1,19 @@
 :root {
   --bg-color: #ffffff;
   --text-primary: #1a1a1a;
-  --text-secondary: #666666;
+  --text-secondary: #475569; /* WCAG AA compliant: > 5.0:1 contrast ratio */
   --border-color: #dddddd;
   --hover-color: #f5f5f5;
   --accent-color: #000000;
   --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --banner-bg: #f8fafc;
+  --banner-border: #cbd5e1;
+  --warning-bg: #fffbeb;
+  --warning-border: #fde68a;
+  --error-bg: #fef2f2;
+  --error-border: #fecaca;
+  --success-bg: #f0fdf4;
+  --success-border: #bbf7d0;
 }
 
 * {
@@ -34,12 +42,13 @@ header {
   align-items: center;
   padding: 1rem 2rem;
   border-bottom: 1px solid var(--border-color);
+  background-color: #ffffff;
 }
 
 .brand-link {
   color: var(--text-primary);
   text-decoration: none;
-  font-weight: 500;
+  font-weight: 600;
   font-size: 0.875rem;
   letter-spacing: 0.05em;
 }
@@ -51,6 +60,7 @@ header {
 .actions {
   display: flex;
   gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 button {
@@ -59,8 +69,10 @@ button {
   color: var(--text-primary);
   padding: 0.5rem 1rem;
   font-size: 0.75rem;
+  font-weight: 500;
   cursor: pointer;
   transition: all 0.2s ease;
+  border-radius: 2px;
 }
 
 button:hover {
@@ -71,6 +83,50 @@ button:hover {
 button.primary {
   background: var(--accent-color);
   color: white;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+/* Status & Error Banner */
+.status-banner {
+  padding: 0.75rem 2rem;
+  font-size: 0.8125rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--banner-border);
+  background-color: var(--banner-bg);
+}
+
+.status-banner.warning {
+  background-color: var(--warning-bg);
+  border-color: var(--warning-border);
+  color: #92400e;
+}
+
+.status-banner.error {
+  background-color: var(--error-bg);
+  border-color: var(--error-border);
+  color: #b91c1c;
+}
+
+.status-banner.success {
+  background-color: var(--success-bg);
+  border-color: var(--success-border);
+  color: #166534;
+}
+
+.status-banner button {
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+  margin-left: 1rem;
 }
 
 /* Main Layout */
@@ -120,6 +176,7 @@ main {
 label {
   display: block;
   font-size: 0.75rem;
+  font-weight: 500;
   color: var(--text-secondary);
   margin-bottom: 0.25rem;
 }
@@ -131,6 +188,9 @@ input, textarea, select {
   font-family: inherit;
   font-size: 0.875rem;
   outline: none;
+  background-color: #ffffff;
+  color: var(--text-primary);
+  border-radius: 2px;
 }
 
 input:focus, textarea:focus, select:focus {
@@ -140,6 +200,54 @@ input:focus, textarea:focus, select:focus {
 textarea {
   resize: vertical;
   min-height: 80px;
+}
+
+/* Semantic Details / Collapsible */
+details.section-card {
+  padding: 1rem 1.5rem;
+}
+
+details.section-card summary {
+  cursor: pointer;
+  list-style: none;
+  outline: none;
+}
+
+details.section-card summary::-webkit-details-marker {
+  display: none;
+}
+
+.collapsible-trigger {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.collapsible-trigger h2 {
+  margin-bottom: 0;
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.collapsible-trigger::after {
+  content: '▶';
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  transition: transform 0.2s ease;
+}
+
+details[open] .collapsible-trigger::after {
+  content: '▼';
+}
+
+details[open] .collapsible-trigger h2 {
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--border-color);
+  padding-bottom: 0.5rem;
+}
+
+.collapsible-content {
+  padding-top: 0.5rem;
 }
 
 /* Preview Styles */
@@ -187,15 +295,17 @@ textarea {
 }
 
 .preview-label {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-secondary);
   text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 
 .preview-value {
   font-size: 0.875rem;
   white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* Responsive */
@@ -215,25 +325,5 @@ textarea {
 
 /* Utilities */
 .hidden {
-  display: none;
-}
-
-.collapsible-trigger {
-  cursor: pointer;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.collapsible-trigger::after {
-  content: '▼';
-  font-size: 0.6rem;
-}
-
-.collapsed .collapsible-content {
-  display: none;
-}
-
-.collapsed .collapsible-trigger::after {
-  content: '▶';
+  display: none !important;
 }

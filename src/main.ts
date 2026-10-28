@@ -1,18 +1,93 @@
 import './style.css';
 import { store } from './store';
 import { generateMarkdown } from './markdown';
-import type { GovernancePassport } from './types';
+import {
+  escapeHtmlAttr,
+  escapeHtmlText,
+  safeFormatDate,
+  sanitizeFilename,
+} from './security';
+import { isPassportPopulated } from './validation';
+import type { GovernancePassport, StoreEvent } from './types';
 
-// Governance Passport system
-// Local-first, inspectable, lifecycle-based AI governance record
+// Track collapsible state across full re-renders
+let notesSectionOpen = false;
+let bannerTimeout: ReturnType<typeof setTimeout> | null = null;
 
-const editorRoot = document.getElementById('editor-root')!;
-const previewRoot = document.getElementById('preview-root')!;
-const fileInput = document.getElementById('file-input') as HTMLInputElement;
+export function showBanner(
+  message: string,
+  type: 'info' | 'warning' | 'error' | 'success' = 'info',
+  persistent = false
+): void {
+  const statusBanner = document.getElementById('status-banner');
+  if (!statusBanner) return;
 
-function renderEditor() {
+  if (bannerTimeout) {
+    clearTimeout(bannerTimeout);
+    bannerTimeout = null;
+  }
+
+  statusBanner.setAttribute('role', 'status');
+  statusBanner.setAttribute('aria-live', 'polite');
+  statusBanner.className = `status-banner ${type}`;
+  statusBanner.innerHTML = `
+    <span>${escapeHtmlText(message)}</span>
+    <button type="button" id="dismiss-banner" aria-label="Dismiss message">Dismiss</button>
+  `;
+  statusBanner.classList.remove('hidden');
+
+  document.getElementById('dismiss-banner')?.addEventListener('click', () => {
+    statusBanner.classList.add('hidden');
+  });
+
+  if (!persistent) {
+    bannerTimeout = setTimeout(() => {
+      statusBanner.classList.add('hidden');
+    }, 5000);
+  }
+}
+
+export function updateBackupButtonVisibility(): void {
+  const restoreBackupBtn = document.getElementById('restore-backup') as HTMLButtonElement | null;
+  if (restoreBackupBtn) {
+    if (store.hasBackup()) {
+      restoreBackupBtn.classList.remove('hidden');
+    } else {
+      restoreBackupBtn.classList.add('hidden');
+    }
+  }
+}
+
+function renderField(
+  section: string | null,
+  field: string,
+  label: string,
+  value: string,
+  isTextarea = false,
+  type = 'text'
+): string {
+  const dataSection = section ? `data-section="${escapeHtmlAttr(section)}"` : '';
+  const id = `field-${section || 'root'}-${field}`;
+  const safeVal = value || '';
+
+  const inputHtml = isTextarea
+    ? `<textarea id="${id}" ${dataSection} data-field="${escapeHtmlAttr(field)}">${escapeHtmlText(safeVal)}</textarea>`
+    : `<input id="${id}" type="${escapeHtmlAttr(type)}" ${dataSection} data-field="${escapeHtmlAttr(field)}" value="${escapeHtmlAttr(safeVal)}" />`;
+
+  return `
+    <div class="field-group">
+      <label for="${id}">${escapeHtmlText(label)}</label>
+      ${inputHtml}
+    </div>
+  `;
+}
+
+export function renderEditor(target?: HTMLElement | null): void {
+  const editorRoot = target || document.getElementById('editor-root');
+  if (!editorRoot) return;
+
   const passport = store.getPassport();
-  
+
   editorRoot.innerHTML = `
     <div class="section-card">
       <h2>System Identity</h2>
@@ -64,8 +139,8 @@ function renderEditor() {
       ${renderField('governance', 'escalationRules', 'Escalation Rules', passport.governance.escalationRules, true)}
       ${renderField('governance', 'accountabilityOwner', 'Accountability Owner', passport.governance.accountabilityOwner)}
       <div class="field-group">
-        <label>Approval Status</label>
-        <select data-section="governance" data-field="approvalStatus">
+        <label for="field-governance-approvalStatus">Approval Status</label>
+        <select id="field-governance-approvalStatus" data-section="governance" data-field="approvalStatus">
           <option value="Draft" ${passport.governance.approvalStatus === 'Draft' ? 'selected' : ''}>Draft</option>
           <option value="Under Review" ${passport.governance.approvalStatus === 'Under Review' ? 'selected' : ''}>Under Review</option>
           <option value="Approved" ${passport.governance.approvalStatus === 'Approved' ? 'selected' : ''}>Approved</option>
@@ -85,56 +160,71 @@ function renderEditor() {
       ${renderField('lifecycle', 'retirementPlan', 'Retirement Plan', passport.lifecycle.retirementPlan, true)}
     </div>
 
-    <div class="section-card collapsible collapsed" id="notes-section">
-      <div class="collapsible-trigger" onclick="document.getElementById('notes-section').classList.toggle('collapsed')">
+    <details class="section-card" id="notes-section" ${notesSectionOpen ? 'open' : ''}>
+      <summary class="collapsible-trigger">
         <h2>Capability & Governance Notes (Optional)</h2>
-      </div>
+      </summary>
       <div class="collapsible-content">
         ${renderField(null, 'capabilityNotes', 'Capability Notes', passport.capabilityNotes || '', true)}
         ${renderField(null, 'governanceNotes', 'Governance Notes', passport.governanceNotes || '', true)}
       </div>
-    </div>
+    </details>
   `;
 
-  // Attach listeners
-  editorRoot.querySelectorAll('input, textarea, select').forEach(el => {
+  // Track details open/close state
+  const notesDetails = editorRoot.querySelector('#notes-section') as HTMLDetailsElement | null;
+  notesDetails?.addEventListener('toggle', () => {
+    notesSectionOpen = notesDetails.open;
+  });
+
+  // Attach input listeners
+  editorRoot.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+    'input, textarea, select'
+  ).forEach(el => {
     el.addEventListener('input', (e) => {
       const target = e.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
-      const section = target.dataset.section as keyof GovernancePassport | null;
+      const section = (target.dataset.section as keyof GovernancePassport) || null;
       const field = target.dataset.field!;
       const value = target.value;
 
-      if (section) {
-        store.updateSection(section, { [field]: value });
-      } else {
-        store.updatePassport({ [field]: value });
-      }
+      store.updateField(section, field, value);
     });
   });
 }
 
-function renderField(section: string | null, field: string, label: string, value: string, isTextarea = false, type = 'text') {
-  const dataSection = section ? `data-section="${section}"` : '';
-  const input = isTextarea 
-    ? `<textarea ${dataSection} data-field="${field}">${value}</textarea>`
-    : `<input type="${type}" ${dataSection} data-field="${field}" value="${value}" />`;
-  
+function renderPreviewSection(title: string, fields: { label: string; value: string }[]): string {
+  const content = fields
+    .map(
+      f => `
+    <div class="preview-item">
+      <div class="preview-label">${escapeHtmlText(f.label)}</div>
+      <div class="preview-value">${f.value ? escapeHtmlText(f.value) : '—'}</div>
+    </div>
+  `
+    )
+    .join('');
+
   return `
-    <div class="field-group">
-      <label>${label}</label>
-      ${input}
+    <div class="preview-section">
+      <h3>${escapeHtmlText(title)}</h3>
+      <div class="preview-grid">
+        ${content}
+      </div>
     </div>
   `;
 }
 
-function renderPreview() {
+export function renderPreview(target?: HTMLElement | null): void {
+  const previewRoot = target || document.getElementById('preview-root');
+  if (!previewRoot) return;
+
   const passport = store.getPassport();
-  
+
   previewRoot.innerHTML = `
     <div class="preview-header">
       <h1>AI System Governance Passport</h1>
       <div class="preview-meta">
-        ID: ${passport.id} | Created: ${new Date(passport.createdAt).toLocaleDateString()} | Updated: ${new Date(passport.updatedAt).toLocaleDateString()}
+        ID: ${escapeHtmlText(passport.id)} | Created: ${escapeHtmlText(safeFormatDate(passport.createdAt))} | Updated: ${escapeHtmlText(safeFormatDate(passport.updatedAt))}
       </div>
     </div>
 
@@ -187,99 +277,181 @@ function renderPreview() {
     ])}
 
     ${renderPreviewSection('Lifecycle and Review', [
-      { label: 'Last Review Date', value: passport.lifecycle.lastReviewDate },
-      { label: 'Next Review Date', value: passport.lifecycle.nextReviewDate },
+      { label: 'Last Review Date', value: safeFormatDate(passport.lifecycle.lastReviewDate) },
+      { label: 'Next Review Date', value: safeFormatDate(passport.lifecycle.nextReviewDate) },
       { label: 'Changes', value: passport.lifecycle.changes },
       { label: 'Incidents', value: passport.lifecycle.incidents },
       { label: 'Retirement Plan', value: passport.lifecycle.retirementPlan },
     ])}
 
-    ${(passport.capabilityNotes || passport.governanceNotes) ? `
+    ${(passport.capabilityNotes || passport.governanceNotes)
+      ? `
       <div class="preview-section">
         <h3>Capability & Governance Notes</h3>
-        ${passport.capabilityNotes ? `
+        ${passport.capabilityNotes
+          ? `
           <div class="preview-item">
             <div class="preview-label">Capability Notes</div>
-            <div class="preview-value">${passport.capabilityNotes}</div>
+            <div class="preview-value">${escapeHtmlText(passport.capabilityNotes)}</div>
           </div>
-        ` : ''}
-        ${passport.governanceNotes ? `
+        `
+          : ''}
+        ${passport.governanceNotes
+          ? `
           <div class="preview-item">
             <div class="preview-label">Governance Notes</div>
-            <div class="preview-value">${passport.governanceNotes}</div>
+            <div class="preview-value">${escapeHtmlText(passport.governanceNotes)}</div>
           </div>
-        ` : ''}
+        `
+          : ''}
       </div>
-    ` : ''}
+    `
+      : ''}
   `;
 }
 
-function renderPreviewSection(title: string, fields: { label: string, value: string }[]) {
-  const content = fields.map(f => `
-    <div class="preview-item">
-      <div class="preview-label">${f.label}</div>
-      <div class="preview-value">${f.value || '—'}</div>
-    </div>
-  `).join('');
-  
-  return `
-    <div class="preview-section">
-      <h3>${title}</h3>
-      <div class="preview-grid">
-        ${content}
-      </div>
-    </div>
-  `;
-}
+export function initApp(): void {
+  const editorRoot = document.getElementById('editor-root');
+  const previewRoot = document.getElementById('preview-root');
+  if (!editorRoot || !previewRoot) return;
 
-// Initial Render
-store.subscribe(() => {
+  const fileInput = document.getElementById('file-input') as HTMLInputElement | null;
+  const restoreBackupBtn = document.getElementById('restore-backup') as HTMLButtonElement | null;
+
+  // Subscribe to store updates
+  store.subscribe((event: StoreEvent) => {
+    if (event.type === 'field-update') {
+      // Only update preview when user is typing! Active input is untouched!
+      renderPreview();
+    } else if (event.type === 'full-replace') {
+      // Re-render both editor and preview on external full replace
+      renderEditor();
+      renderPreview();
+      updateBackupButtonVisibility();
+    } else if (event.type === 'storage-error') {
+      if (event.message) {
+        showBanner(event.message, 'warning', true);
+      }
+    } else if (event.type === 'backup-changed') {
+      updateBackupButtonVisibility();
+    }
+  });
+
+  // Initial Render
   renderEditor();
   renderPreview();
-});
+  updateBackupButtonVisibility();
 
-renderEditor();
-renderPreview();
-
-// Event Listeners for Header Actions
-document.getElementById('load-demo')!.onclick = () => store.loadDemoData();
-document.getElementById('reset-passport')!.onclick = () => {
-  if (confirm('Are you sure you want to reset the passport? All unsaved data will be lost.')) {
-    store.reset();
+  // Check for startup notices (e.g. corrupted storage recovery)
+  const corruptedNotice = store.getCorruptedNotice();
+  if (corruptedNotice) {
+    showBanner(corruptedNotice.message, 'warning', true);
   }
-};
 
-document.getElementById('export-json')!.onclick = () => {
-  const passport = store.getPassport();
-  const blob = new Blob([JSON.stringify(passport, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `governance-passport-${passport.identity.systemName.toLowerCase().replace(/\s+/g, '-') || 'export'}.json`;
-  a.click();
-};
+  // Event Listeners for Header Actions
+  document.getElementById('load-demo')?.addEventListener('click', () => {
+    const current = store.getPassport();
+    if (isPassportPopulated(current)) {
+      const ok = window.confirm(
+        'Loading demo data will replace the current passport. Your current passport will be saved to a local backup. Continue?'
+      );
+      if (!ok) return;
+    }
+    store.loadDemoData();
+    showBanner('Demo data loaded. Previous passport was backed up.', 'success');
+  });
 
-document.getElementById('export-markdown')!.onclick = () => {
-  const passport = store.getPassport();
-  const md = generateMarkdown(passport);
-  const blob = new Blob([md], { type: 'text/markdown' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `governance-passport-${passport.identity.systemName.toLowerCase().replace(/\s+/g, '-') || 'export'}.md`;
-  a.click();
-};
+  document.getElementById('reset-passport')?.addEventListener('click', () => {
+    const current = store.getPassport();
+    if (isPassportPopulated(current)) {
+      const ok = window.confirm(
+        'Are you sure you want to reset the passport? A backup of your current passport will be preserved.'
+      );
+      if (!ok) return;
+    }
+    store.reset();
+    showBanner('Passport reset to default. Previous passport was backed up.', 'info');
+  });
 
-document.getElementById('import-json')!.onclick = () => fileInput.click();
+  restoreBackupBtn?.addEventListener('click', () => {
+    const ok = window.confirm('Restore your previously backed-up passport? This will replace the active passport.');
+    if (ok) {
+      const res = store.restoreBackup();
+      if (res.success) {
+        showBanner(res.message, 'success');
+      } else {
+        showBanner(res.message, 'error');
+      }
+    }
+  });
 
-fileInput.onchange = (e) => {
-  const file = (e.target as HTMLInputElement).files?.[0];
-  if (file) {
+  document.getElementById('export-json')?.addEventListener('click', () => {
+    const passport = store.getPassport();
+    const rawJson = JSON.stringify(passport, null, 2);
+    const blob = new Blob([rawJson], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = sanitizeFilename(passport.identity?.systemName || 'export', 'json');
+    a.click();
+    URL.revokeObjectURL(url);
+    showBanner('Passport exported as JSON.', 'success');
+  });
+
+  document.getElementById('export-markdown')?.addEventListener('click', () => {
+    const passport = store.getPassport();
+    const md = generateMarkdown(passport);
+    const blob = new Blob([md], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = sanitizeFilename(passport.identity?.systemName || 'export', 'md');
+    a.click();
+    URL.revokeObjectURL(url);
+    showBanner('Passport exported as Markdown.', 'success');
+  });
+
+  document.getElementById('import-json')?.addEventListener('click', () => {
+    if (fileInput) {
+      fileInput.value = '';
+      fileInput.click();
+    }
+  });
+
+  fileInput?.addEventListener('change', (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+
     const reader = new FileReader();
     reader.onload = (re) => {
       const content = re.target?.result as string;
-      store.importJSON(content);
+      const current = store.getPassport();
+
+      if (isPassportPopulated(current)) {
+        const ok = window.confirm(
+          'Importing this file will replace the current passport. Your current passport will be saved to a local backup. Continue?'
+        );
+        if (!ok) return;
+      }
+
+      const result = store.importJSON(content);
+      if (result.success) {
+        const msg = result.warnings.length > 0
+          ? `Imported successfully with notes: ${result.warnings.join(' ')}`
+          : 'Passport JSON imported successfully.';
+        showBanner(msg, 'success');
+      } else {
+        showBanner(`Import failed: ${result.errors.join('; ')}`, 'error', true);
+      }
+    };
+    reader.onerror = () => {
+      showBanner('Failed to read the selected file.', 'error');
     };
     reader.readAsText(file);
-  }
-};
+  });
+}
+
+// Auto-initialize if DOM is ready
+if (typeof document !== 'undefined' && document.getElementById('editor-root')) {
+  initApp();
+}

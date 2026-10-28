@@ -1,123 +1,205 @@
-import type { GovernancePassport } from './types';
+/**
+ * Hardened State Store with error handling, corruption recovery, and safe persistence.
+ */
 
-const STORAGE_KEY = 'cp_governance_passport';
+import type { GovernancePassport, StoreEvent } from './types';
+import {
+  createDefaultPassport,
+  generateId,
+  isPassportPopulated,
+  validatePassport,
+} from './validation';
 
-function generateId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return "id-" + Math.random().toString(36).slice(2) + "-" + Date.now().toString(36);
+export const STORAGE_KEY = 'cp_governance_passport';
+export const BACKUP_KEY = 'cp_governance_passport_backup';
+export const CORRUPTED_KEY = 'cp_governance_passport_corrupted';
+
+export interface StorageNotice {
+  type: 'error' | 'warning' | 'info';
+  message: string;
+  rawCorruptedData?: string;
 }
-
-const DEFAULT_PASSPORT: GovernancePassport = {
-  id: generateId(),
-  createdAt: new Date().toISOString(),
-  updatedAt: new Date().toISOString(),
-  identity: {
-    systemName: '',
-    owner: '',
-    purpose: '',
-    intendedUsers: '',
-    allowedUse: '',
-    disallowedUse: '',
-  },
-  model: {
-    modelType: '',
-    provider: '',
-    version: '',
-    performanceNotes: '',
-    limitations: '',
-    safetyNotes: '',
-    transparencyNotes: '',
-  },
-  data: {
-    sources: '',
-    sensitivity: '',
-    provenance: '',
-    biasRisks: '',
-    dataQualityNotes: '',
-    privacyNotes: '',
-  },
-  risk: {
-    biasFairness: '',
-    privacy: '',
-    safety: '',
-    misuse: '',
-    overReliance: '',
-    systemDrift: '',
-    impactedGroups: '',
-    mitigations: '',
-  },
-  governance: {
-    humanOversight: '',
-    decisionBoundaries: '',
-    escalationRules: '',
-    accountabilityOwner: '',
-    approvalStatus: 'Draft',
-    reviewFrequency: '',
-  },
-  lifecycle: {
-    lastReviewDate: '',
-    nextReviewDate: '',
-    changes: '',
-    incidents: '',
-    retirementPlan: '',
-  },
-  capabilityNotes: '',
-  governanceNotes: '',
-};
 
 export class Store {
   private passport: GovernancePassport;
-  private listeners: (() => void)[] = [];
+  private listeners: ((event: StoreEvent) => void)[] = [];
+  private lastStorageError: string | null = null;
+  private corruptedNotice: StorageNotice | null = null;
 
   constructor() {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      try {
-        const imported = JSON.parse(saved);
-        this.passport = this.merge(DEFAULT_PASSPORT, imported);
-      } catch (e) {
-        this.passport = { ...DEFAULT_PASSPORT };
+    this.passport = this.loadInitialPassport();
+  }
+
+  private loadInitialPassport(): GovernancePassport {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(STORAGE_KEY);
+    } catch (e) {
+      console.error('Failed to read from localStorage:', e);
+      this.lastStorageError = 'Unable to read from local storage. Privacy mode may be enabled.';
+      return createDefaultPassport();
+    }
+
+    if (!saved) {
+      return createDefaultPassport();
+    }
+
+    try {
+      const parsed = JSON.parse(saved);
+      const validation = validatePassport(parsed);
+
+      if (validation.valid && validation.passport) {
+        return validation.passport;
       }
-    } else {
-      this.passport = { ...DEFAULT_PASSPORT };
+
+      // Structure was not recognized as a valid passport
+      this.preserveCorruptedData(saved, 'Stored passport data was invalid or malformed.');
+      return createDefaultPassport();
+    } catch (parseError) {
+      // Syntax error in stored JSON
+      this.preserveCorruptedData(saved, 'Stored passport data was corrupted and could not be parsed as JSON.');
+      return createDefaultPassport();
     }
   }
 
-  private merge(base: GovernancePassport, imported: any): GovernancePassport {
-    const result = { ...base, ...imported };
-    
-    // Explicitly merge sections to handle partial updates safely
-    const sections: (keyof GovernancePassport)[] = ['identity', 'model', 'data', 'risk', 'governance', 'lifecycle'];
-    sections.forEach(section => {
-      if (imported[section] && typeof imported[section] === 'object') {
-        (result as any)[section] = {
-          ...(base[section] as object),
-          ...imported[section]
-        };
-      }
-    });
-    
-    return result;
+  private preserveCorruptedData(rawData: string, reason: string): void {
+    try {
+      localStorage.setItem(CORRUPTED_KEY, rawData);
+    } catch (e) {
+      console.warn('Could not store corrupted data backup in localStorage:', e);
+    }
+
+    this.corruptedNotice = {
+      type: 'warning',
+      message: `${reason} A copy has been preserved in recovery storage. The editor loaded with a fresh passport so you can continue working without a blank screen.`,
+      rawCorruptedData: rawData,
+    };
   }
 
-  getPassport(): GovernancePassport {
+  public getCorruptedNotice(): StorageNotice | null {
+    return this.corruptedNotice;
+  }
+
+  public clearCorruptedNotice(): void {
+    this.corruptedNotice = null;
+  }
+
+  public getLastStorageError(): string | null {
+    return this.lastStorageError;
+  }
+
+  public getPassport(): GovernancePassport {
     return this.passport;
   }
 
-  updatePassport(updates: Partial<GovernancePassport>) {
+  public hasBackup(): boolean {
+    try {
+      const backup = localStorage.getItem(BACKUP_KEY);
+      return typeof backup === 'string' && backup.trim().length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  public getBackupRaw(): string | null {
+    try {
+      return localStorage.getItem(BACKUP_KEY);
+    } catch {
+      return null;
+    }
+  }
+
+  public createBackup(): boolean {
+    if (!isPassportPopulated(this.passport)) {
+      return false;
+    }
+    try {
+      localStorage.setItem(BACKUP_KEY, JSON.stringify(this.passport));
+      this.notify({ type: 'backup-changed' });
+      return true;
+    } catch (e) {
+      console.error('Failed to create backup:', e);
+      return false;
+    }
+  }
+
+  public restoreBackup(): { success: boolean; message: string } {
+    try {
+      const rawBackup = localStorage.getItem(BACKUP_KEY);
+      if (!rawBackup) {
+        return { success: false, message: 'No backup found in local storage.' };
+      }
+
+      const parsed = JSON.parse(rawBackup);
+      const validation = validatePassport(parsed);
+      if (!validation.valid || !validation.passport) {
+        return { success: false, message: 'Backup data was corrupted or invalid.' };
+      }
+
+      // Snapshot current data into backup before restoring
+      this.createBackup();
+
+      this.passport = validation.passport;
+      this.passport.updatedAt = new Date().toISOString();
+      this.save();
+      this.notify({ type: 'full-replace' });
+      return { success: true, message: 'Passport successfully restored from backup.' };
+    } catch (e) {
+      console.error('Failed to restore backup:', e);
+      return { success: false, message: 'Failed to restore backup.' };
+    }
+  }
+
+  /**
+   * Updates a single field within a section or at root.
+   * Emits a lightweight 'field-update' event so the active editor input is not destroyed!
+   */
+  public updateField(
+    section: keyof GovernancePassport | null,
+    field: string,
+    value: string
+  ): void {
+    if (section && typeof this.passport[section] === 'object' && this.passport[section] !== null) {
+      this.passport = {
+        ...this.passport,
+        [section]: {
+          ...(this.passport[section] as Record<string, unknown>),
+          [field]: value,
+        },
+        updatedAt: new Date().toISOString(),
+      };
+    } else {
+      this.passport = {
+        ...this.passport,
+        [field]: value,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
+    this.save();
+    this.notify({
+      type: 'field-update',
+      section,
+      field,
+      value,
+    });
+  }
+
+  public updatePassport(updates: Partial<GovernancePassport>): void {
     this.passport = {
       ...this.passport,
       ...updates,
       updatedAt: new Date().toISOString(),
     };
     this.save();
-    this.notify();
+    this.notify({ type: 'full-replace' });
   }
 
-  updateSection<K extends keyof GovernancePassport>(section: K, updates: Partial<GovernancePassport[K]>) {
-    if (typeof this.passport[section] === 'object') {
+  public updateSection<K extends keyof GovernancePassport>(
+    section: K,
+    updates: Partial<GovernancePassport[K]>
+  ): void {
+    if (typeof this.passport[section] === 'object' && this.passport[section] !== null) {
       this.passport = {
         ...this.passport,
         [section]: {
@@ -127,27 +209,28 @@ export class Store {
         updatedAt: new Date().toISOString(),
       };
       this.save();
-      this.notify();
+      this.notify({
+        type: 'field-update',
+        section,
+      });
     }
   }
 
-  reset() {
-    this.passport = {
-      ...DEFAULT_PASSPORT,
-      id: generateId(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+  public reset(): void {
+    this.createBackup();
+    this.passport = createDefaultPassport();
     this.save();
-    this.notify();
+    this.notify({ type: 'full-replace' });
   }
 
-  loadDemoData() {
+  public loadDemoData(): void {
+    this.createBackup();
+    const now = new Date().toISOString();
     this.passport = {
-      ...DEFAULT_PASSPORT,
+      schemaVersion: 1,
       id: generateId(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
       identity: {
         systemName: 'EduAssist AI',
         owner: 'Learning Innovation Lab',
@@ -202,35 +285,79 @@ export class Store {
       governanceNotes: 'Aligned with EU AI Act draft requirements for education.',
     };
     this.save();
-    this.notify();
+    this.notify({ type: 'full-replace' });
   }
 
-  importJSON(json: string) {
+  public importJSON(jsonStr: string): { success: boolean; errors: string[]; warnings: string[] } {
     try {
-      const imported = JSON.parse(json);
-      this.passport = this.merge(DEFAULT_PASSPORT, imported);
+      const parsed = JSON.parse(jsonStr);
+      const validation = validatePassport(parsed);
+
+      if (!validation.valid || !validation.passport) {
+        return {
+          success: false,
+          errors: validation.errors.length > 0 ? validation.errors : ['Provided JSON did not match a valid Governance Passport.'],
+          warnings: validation.warnings,
+        };
+      }
+
+      // Create a backup of current user data before replacing
+      this.createBackup();
+
+      this.passport = validation.passport;
       this.passport.updatedAt = new Date().toISOString();
       this.save();
-      this.notify();
-    } catch (e) {
-      console.error('Failed to import JSON', e);
-      alert('Invalid JSON format');
+      this.notify({ type: 'full-replace' });
+
+      return {
+        success: true,
+        errors: [],
+        warnings: validation.warnings,
+      };
+    } catch (parseError: any) {
+      return {
+        success: false,
+        errors: [`Invalid JSON syntax: ${parseError?.message || 'Could not parse file as JSON'}`],
+        warnings: [],
+      };
     }
   }
 
-  private save() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(this.passport));
+  private save(): void {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.passport));
+      if (this.lastStorageError) {
+        this.lastStorageError = null;
+        this.notify({ type: 'storage-error', message: '' });
+      }
+    } catch (err: any) {
+      console.error('Failed to save passport to localStorage:', err);
+      const isQuota = err?.name === 'QuotaExceededError' || err?.code === 22 || err?.number === -2147024882;
+      this.lastStorageError = isQuota
+        ? 'Browser storage quota exceeded. Your changes cannot be saved locally. Please export to JSON to prevent data loss.'
+        : 'Failed to write to browser local storage. Please export your passport to JSON to avoid data loss.';
+      this.notify({
+        type: 'storage-error',
+        message: this.lastStorageError,
+      });
+    }
   }
 
-  subscribe(listener: () => void) {
+  public subscribe(listener: (event: StoreEvent) => void): () => void {
     this.listeners.push(listener);
     return () => {
       this.listeners = this.listeners.filter(l => l !== listener);
     };
   }
 
-  private notify() {
-    this.listeners.forEach(l => l());
+  private notify(event: StoreEvent): void {
+    this.listeners.forEach(listener => {
+      try {
+        listener(event);
+      } catch (e) {
+        console.error('Error in store listener:', e);
+      }
+    });
   }
 }
 

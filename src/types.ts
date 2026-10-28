@@ -46,7 +46,15 @@ export interface GovernanceAndOversight {
   reviewFrequency: string;
 }
 
-export type ApprovalStatus = 'Draft' | 'Under Review' | 'Approved' | 'Needs Revision' | 'Retired';
+export const APPROVAL_STATUSES = [
+  'Draft',
+  'Under Review',
+  'Approved',
+  'Needs Revision',
+  'Retired',
+] as const;
+
+export type ApprovalStatus = typeof APPROVAL_STATUSES[number];
 
 export interface Lifecycle {
   lastReviewDate: string;
@@ -57,6 +65,7 @@ export interface Lifecycle {
 }
 
 export interface GovernancePassport {
+  schemaVersion?: number;
   id: string;
   createdAt: string;
   updatedAt: string;
@@ -68,4 +77,16 @@ export interface GovernancePassport {
   lifecycle: Lifecycle;
   capabilityNotes?: string;
   governanceNotes?: string;
+  [key: string]: unknown;
 }
+
+export type StoreEventType = 'field-update' | 'full-replace' | 'storage-error' | 'backup-changed';
+
+export interface StoreEvent {
+  type: StoreEventType;
+  section?: keyof GovernancePassport | null;
+  field?: string;
+  value?: unknown;
+  message?: string;
+}
+
