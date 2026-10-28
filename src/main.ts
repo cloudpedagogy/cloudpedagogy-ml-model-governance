@@ -70,10 +70,13 @@ export function updateBackupButtonVisibility(): void {
 
 export function renderSystemSelector(): void {
   const selector = document.getElementById('system-selector') as HTMLSelectElement | null;
+  const indicator = document.getElementById('active-system-indicator');
   if (!selector) return;
 
   const passports = store.getPassports();
   const activeId = store.getActiveId();
+  const activeIdx = passports.findIndex(p => p.id === activeId);
+  const active = activeIdx !== -1 ? passports[activeIdx] : store.getPassport();
 
   selector.innerHTML = passports
     .map(p => {
@@ -83,6 +86,19 @@ export function renderSystemSelector(): void {
       return `<option value="${escapeHtmlAttr(p.id)}" ${isSelected}>${escapeHtmlText(name)} (${escapeHtmlText(shortId)})</option>`;
     })
     .join('');
+
+  if (indicator) {
+    const currentNum = activeIdx !== -1 ? activeIdx + 1 : 1;
+    const approvalStatus = active.governance?.approvalStatus || 'Draft';
+    let statusClass = '';
+    if (approvalStatus === 'Approved') statusClass = 'badge-approved';
+    else if (approvalStatus === 'Retired') statusClass = 'badge-overdue';
+
+    indicator.innerHTML = `
+      <span class="system-count-badge">System ${currentNum} of ${passports.length}</span>
+      <span class="badge ${statusClass}" aria-label="Status: ${escapeHtmlAttr(approvalStatus)}">${escapeHtmlText(approvalStatus)}</span>
+    `;
+  }
 }
 
 function renderField(
@@ -119,184 +135,233 @@ export function renderEditor(target?: HTMLElement | null): void {
   const readiness = assessApprovalReadiness(passport);
 
   // Render Risk Cards
-  const riskItemsHtml = (passport.risk?.items || [])
-    .map((item, idx) => {
-      const idPrefix = `risk-${idx}-${item.id}`;
-      return `
-      <div class="item-card" data-item-id="${escapeHtmlAttr(item.id)}">
-        <div class="item-card-header">
-          <span class="item-card-title">Risk #${idx + 1}: ${item.description ? escapeHtmlText(item.description.slice(0, 40)) : 'New Risk'}</span>
-          <button type="button" class="btn-danger btn-remove-risk" data-id="${escapeHtmlAttr(item.id)}">Remove</button>
-        </div>
-        <div class="field-group">
-          <label for="${idPrefix}-desc">Risk / Failure Mode Description</label>
-          <textarea id="${idPrefix}-desc" data-list="risk-item" data-id="${escapeHtmlAttr(item.id)}" data-field="description">${escapeHtmlText(item.description)}</textarea>
-        </div>
-        <div class="grid-3">
-          <div class="field-group">
-            <label for="${idPrefix}-severity">Impact Severity</label>
-            <select id="${idPrefix}-severity" data-list="risk-item" data-id="${escapeHtmlAttr(item.id)}" data-field="severity">
-              ${RISK_SEVERITIES.map(s => `<option value="${escapeHtmlAttr(s)}" ${item.severity === s ? 'selected' : ''}>${escapeHtmlText(s)}</option>`).join('')}
-            </select>
+  const riskItemsHtml = (passport.risk?.items && passport.risk.items.length > 0)
+    ? passport.risk.items
+        .map((item, idx) => {
+          const idPrefix = `risk-${idx}-${item.id}`;
+          return `
+          <div class="item-card" data-item-id="${escapeHtmlAttr(item.id)}">
+            <div class="item-card-header">
+              <span class="item-card-title">Risk #${idx + 1}: ${item.description ? escapeHtmlText(item.description.slice(0, 40)) : 'New Risk'}</span>
+              <button type="button" class="btn-danger btn-remove-risk" data-id="${escapeHtmlAttr(item.id)}" aria-label="Remove risk #${idx + 1}: ${escapeHtmlAttr(item.description || 'New Risk')}">Remove</button>
+            </div>
+            <div class="field-group">
+              <label for="${idPrefix}-desc">Risk / Failure Mode Description</label>
+              <textarea id="${idPrefix}-desc" data-list="risk-item" data-id="${escapeHtmlAttr(item.id)}" data-field="description">${escapeHtmlText(item.description)}</textarea>
+            </div>
+            <div class="grid-3">
+              <div class="field-group">
+                <label for="${idPrefix}-severity">Impact Severity</label>
+                <select id="${idPrefix}-severity" data-list="risk-item" data-id="${escapeHtmlAttr(item.id)}" data-field="severity">
+                  ${RISK_SEVERITIES.map(s => `<option value="${escapeHtmlAttr(s)}" ${item.severity === s ? 'selected' : ''}>${escapeHtmlText(s)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="${idPrefix}-likelihood">Likelihood</label>
+                <select id="${idPrefix}-likelihood" data-list="risk-item" data-id="${escapeHtmlAttr(item.id)}" data-field="likelihood">
+                  ${RISK_LIKELIHOODS.map(l => `<option value="${escapeHtmlAttr(l)}" ${item.likelihood === l ? 'selected' : ''}>${escapeHtmlText(l)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="${idPrefix}-residual">Residual Risk</label>
+                <select id="${idPrefix}-residual" data-list="risk-item" data-id="${escapeHtmlAttr(item.id)}" data-field="residualRisk">
+                  ${RISK_DISPOSITIONS.map(d => `<option value="${escapeHtmlAttr(d)}" ${item.residualRisk === d ? 'selected' : ''}>${escapeHtmlText(d)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="${idPrefix}-mitigation">Mitigation / Safeguard Control</label>
+              <textarea id="${idPrefix}-mitigation" data-list="risk-item" data-id="${escapeHtmlAttr(item.id)}" data-field="mitigation">${escapeHtmlText(item.mitigation)}</textarea>
+            </div>
+            <div class="field-group">
+              <label for="${idPrefix}-ref">Separate Risk Assessment Ref (Optional)</label>
+              <input id="${idPrefix}-ref" type="text" data-list="risk-item" data-id="${escapeHtmlAttr(item.id)}" data-field="riskAssessmentRef" value="${escapeHtmlAttr(item.riskAssessmentRef || '')}" placeholder="e.g. RISK-SCAN-2024-03 or document ID" />
+            </div>
           </div>
-          <div class="field-group">
-            <label for="${idPrefix}-likelihood">Likelihood</label>
-            <select id="${idPrefix}-likelihood" data-list="risk-item" data-id="${escapeHtmlAttr(item.id)}" data-field="likelihood">
-              ${RISK_LIKELIHOODS.map(l => `<option value="${escapeHtmlAttr(l)}" ${item.likelihood === l ? 'selected' : ''}>${escapeHtmlText(l)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field-group">
-            <label for="${idPrefix}-residual">Residual Risk</label>
-            <select id="${idPrefix}-residual" data-list="risk-item" data-id="${escapeHtmlAttr(item.id)}" data-field="residualRisk">
-              ${RISK_DISPOSITIONS.map(d => `<option value="${escapeHtmlAttr(d)}" ${item.residualRisk === d ? 'selected' : ''}>${escapeHtmlText(d)}</option>`).join('')}
-            </select>
-          </div>
-        </div>
-        <div class="field-group">
-          <label for="${idPrefix}-mitigation">Mitigation / Safeguard Control</label>
-          <textarea id="${idPrefix}-mitigation" data-list="risk-item" data-id="${escapeHtmlAttr(item.id)}" data-field="mitigation">${escapeHtmlText(item.mitigation)}</textarea>
-        </div>
-        <div class="field-group">
-          <label for="${idPrefix}-ref">Separate Risk Assessment Ref (Optional)</label>
-          <input id="${idPrefix}-ref" type="text" data-list="risk-item" data-id="${escapeHtmlAttr(item.id)}" data-field="riskAssessmentRef" value="${escapeHtmlAttr(item.riskAssessmentRef || '')}" placeholder="e.g. RISK-SCAN-2024-03 or document ID" />
-        </div>
+        `;
+        })
+        .join('')
+    : `
+      <div class="empty-state-box" id="empty-risks">
+        <div class="empty-state-title">No Structured Risks Documented</div>
+        <p class="empty-state-desc">Record operational, security, ethical, and performance failure modes along with mitigations and residual dispositions. Numerical risk scores are deliberately excluded to prevent false precision.</p>
+        <button type="button" class="btn-add" id="add-first-risk-btn">+ Add First Risk Item</button>
       </div>
     `;
-    })
-    .join('');
 
   // Render Evaluation Cards
-  const evalItemsHtml = (passport.evaluations || [])
-    .map((ev, idx) => {
-      const idPrefix = `eval-${idx}-${ev.id}`;
-      return `
-      <div class="item-card" data-item-id="${escapeHtmlAttr(ev.id)}">
-        <div class="item-card-header">
-          <span class="item-card-title">Evaluation #${idx + 1}: ${ev.metricName ? escapeHtmlText(ev.metricName) : 'New Evaluation'}</span>
-          <button type="button" class="btn-danger btn-remove-eval" data-id="${escapeHtmlAttr(ev.id)}">Remove</button>
-        </div>
-        <div class="grid-2">
-          <div class="field-group">
-            <label for="${idPrefix}-name">Evaluation or Metric Name</label>
-            <input id="${idPrefix}-name" type="text" data-list="eval-item" data-id="${escapeHtmlAttr(ev.id)}" data-field="metricName" value="${escapeHtmlAttr(ev.metricName)}" />
+  const evalItemsHtml = (passport.evaluations && passport.evaluations.length > 0)
+    ? passport.evaluations
+        .map((ev, idx) => {
+          const idPrefix = `eval-${idx}-${ev.id}`;
+          return `
+          <div class="item-card" data-item-id="${escapeHtmlAttr(ev.id)}">
+            <div class="item-card-header">
+              <span class="item-card-title">Evaluation #${idx + 1}: ${ev.metricName ? escapeHtmlText(ev.metricName) : 'New Evaluation'}</span>
+              <button type="button" class="btn-danger btn-remove-eval" data-id="${escapeHtmlAttr(ev.id)}" aria-label="Remove evaluation #${idx + 1}: ${escapeHtmlAttr(ev.metricName || 'New Evaluation')}">Remove</button>
+            </div>
+            <div class="grid-2">
+              <div class="field-group">
+                <label for="${idPrefix}-name">Evaluation or Metric Name</label>
+                <input id="${idPrefix}-name" type="text" data-list="eval-item" data-id="${escapeHtmlAttr(ev.id)}" data-field="metricName" value="${escapeHtmlAttr(ev.metricName)}" />
+              </div>
+              <div class="field-group">
+                <label for="${idPrefix}-context">Context or Dataset</label>
+                <input id="${idPrefix}-context" type="text" data-list="eval-item" data-id="${escapeHtmlAttr(ev.id)}" data-field="datasetOrContext" value="${escapeHtmlAttr(ev.datasetOrContext)}" />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field-group">
+                <label for="${idPrefix}-observed">Observed Result (Quantitative or Qualitative)</label>
+                <input id="${idPrefix}-observed" type="text" data-list="eval-item" data-id="${escapeHtmlAttr(ev.id)}" data-field="observedResult" value="${escapeHtmlAttr(ev.observedResult)}" />
+              </div>
+              <div class="field-group">
+                <label for="${idPrefix}-target">Target or Acceptance Criterion</label>
+                <input id="${idPrefix}-target" type="text" data-list="eval-item" data-id="${escapeHtmlAttr(ev.id)}" data-field="targetCriterion" value="${escapeHtmlAttr(ev.targetCriterion)}" />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field-group">
+                <label for="${idPrefix}-date">Evaluation Date</label>
+                <input id="${idPrefix}-date" type="date" data-list="eval-item" data-id="${escapeHtmlAttr(ev.id)}" data-field="evaluationDate" value="${escapeHtmlAttr(ev.evaluationDate)}" />
+              </div>
+              <div class="field-group">
+                <label for="${idPrefix}-outcome">Outcome / Interpretation</label>
+                <select id="${idPrefix}-outcome" data-list="eval-item" data-id="${escapeHtmlAttr(ev.id)}" data-field="outcome">
+                  ${EVALUATION_OUTCOMES.map(o => `<option value="${escapeHtmlAttr(o)}" ${ev.outcome === o ? 'selected' : ''}>${escapeHtmlText(o)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="${idPrefix}-ref">Supporting Reference / Report</label>
+              <input id="${idPrefix}-ref" type="text" data-list="eval-item" data-id="${escapeHtmlAttr(ev.id)}" data-field="supportingReference" value="${escapeHtmlAttr(ev.supportingReference)}" placeholder="URL or Doc ID" />
+            </div>
           </div>
-          <div class="field-group">
-            <label for="${idPrefix}-context">Context or Dataset</label>
-            <input id="${idPrefix}-context" type="text" data-list="eval-item" data-id="${escapeHtmlAttr(ev.id)}" data-field="datasetOrContext" value="${escapeHtmlAttr(ev.datasetOrContext)}" />
-          </div>
-        </div>
-        <div class="grid-2">
-          <div class="field-group">
-            <label for="${idPrefix}-observed">Observed Result (Quantitative or Qualitative)</label>
-            <input id="${idPrefix}-observed" type="text" data-list="eval-item" data-id="${escapeHtmlAttr(ev.id)}" data-field="observedResult" value="${escapeHtmlAttr(ev.observedResult)}" />
-          </div>
-          <div class="field-group">
-            <label for="${idPrefix}-target">Target or Acceptance Criterion</label>
-            <input id="${idPrefix}-target" type="text" data-list="eval-item" data-id="${escapeHtmlAttr(ev.id)}" data-field="targetCriterion" value="${escapeHtmlAttr(ev.targetCriterion)}" />
-          </div>
-        </div>
-        <div class="grid-2">
-          <div class="field-group">
-            <label for="${idPrefix}-date">Evaluation Date</label>
-            <input id="${idPrefix}-date" type="date" data-list="eval-item" data-id="${escapeHtmlAttr(ev.id)}" data-field="evaluationDate" value="${escapeHtmlAttr(ev.evaluationDate)}" />
-          </div>
-          <div class="field-group">
-            <label for="${idPrefix}-outcome">Outcome / Interpretation</label>
-            <select id="${idPrefix}-outcome" data-list="eval-item" data-id="${escapeHtmlAttr(ev.id)}" data-field="outcome">
-              ${EVALUATION_OUTCOMES.map(o => `<option value="${escapeHtmlAttr(o)}" ${ev.outcome === o ? 'selected' : ''}>${escapeHtmlText(o)}</option>`).join('')}
-            </select>
-          </div>
-        </div>
-        <div class="field-group">
-          <label for="${idPrefix}-ref">Supporting Reference / Report</label>
-          <input id="${idPrefix}-ref" type="text" data-list="eval-item" data-id="${escapeHtmlAttr(ev.id)}" data-field="supportingReference" value="${escapeHtmlAttr(ev.supportingReference)}" placeholder="URL or Doc ID" />
-        </div>
+        `;
+        })
+        .join('')
+    : `
+      <div class="empty-state-box" id="empty-evals">
+        <div class="empty-state-title">No Evaluation Evidence Documented</div>
+        <p class="empty-state-desc">Document qualitative testing, quantitative benchmark evaluations, acceptance thresholds, or red-teaming outcomes. Evaluations provide operational context but do not automate approval.</p>
+        <button type="button" class="btn-add" id="add-first-eval-btn">+ Add First Evaluation Record</button>
       </div>
     `;
-    })
-    .join('');
 
   // Render Evidence Cards
-  const evidenceItemsHtml = (passport.evidenceRegister || [])
-    .map((item, idx) => {
-      const idPrefix = `ev-${idx}-${item.id}`;
-      return `
-      <div class="item-card" data-item-id="${escapeHtmlAttr(item.id)}">
-        <div class="item-card-header">
-          <span class="item-card-title">Evidence #${idx + 1}: ${item.title ? escapeHtmlText(item.title) : 'New Evidence'}</span>
-          <button type="button" class="btn-danger btn-remove-evidence" data-id="${escapeHtmlAttr(item.id)}">Remove</button>
-        </div>
-        <div class="grid-2">
-          <div class="field-group">
-            <label for="${idPrefix}-title">Evidence Title</label>
-            <input id="${idPrefix}-title" type="text" data-list="ev-item" data-id="${escapeHtmlAttr(item.id)}" data-field="title" value="${escapeHtmlAttr(item.title)}" />
+  const evidenceItemsHtml = (passport.evidenceRegister && passport.evidenceRegister.length > 0)
+    ? passport.evidenceRegister
+        .map((item, idx) => {
+          const idPrefix = `ev-${idx}-${item.id}`;
+          return `
+          <div class="item-card" data-item-id="${escapeHtmlAttr(item.id)}">
+            <div class="item-card-header">
+              <span class="item-card-title">Evidence #${idx + 1}: ${item.title ? escapeHtmlText(item.title) : 'New Evidence'}</span>
+              <button type="button" class="btn-danger btn-remove-evidence" data-id="${escapeHtmlAttr(item.id)}" aria-label="Remove evidence #${idx + 1}: ${escapeHtmlAttr(item.title || 'New Evidence')}">Remove</button>
+            </div>
+            <div class="grid-2">
+              <div class="field-group">
+                <label for="${idPrefix}-title">Evidence Title</label>
+                <input id="${idPrefix}-title" type="text" data-list="ev-item" data-id="${escapeHtmlAttr(item.id)}" data-field="title" value="${escapeHtmlAttr(item.title)}" />
+              </div>
+              <div class="field-group">
+                <label for="${idPrefix}-type">Evidence Type</label>
+                <select id="${idPrefix}-type" data-list="ev-item" data-id="${escapeHtmlAttr(item.id)}" data-field="evidenceType">
+                  ${EVIDENCE_TYPES.map(t => `<option value="${escapeHtmlAttr(t)}" ${item.evidenceType === t ? 'selected' : ''}>${escapeHtmlText(t)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field-group">
+                <label for="${idPrefix}-loc">Reference / Location (Safe URL or Doc Identifier)</label>
+                <input id="${idPrefix}-loc" type="text" data-list="ev-item" data-id="${escapeHtmlAttr(item.id)}" data-field="referenceLocation" value="${escapeHtmlAttr(item.referenceLocation)}" placeholder="https://... or DOC-402" />
+              </div>
+              <div class="field-group">
+                <label for="${idPrefix}-date">Date / Review Information</label>
+                <input id="${idPrefix}-date" type="text" data-list="ev-item" data-id="${escapeHtmlAttr(item.id)}" data-field="dateOrReviewInfo" value="${escapeHtmlAttr(item.dateOrReviewInfo)}" />
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="${idPrefix}-notes">Notes (Optional)</label>
+              <textarea id="${idPrefix}-notes" data-list="ev-item" data-id="${escapeHtmlAttr(item.id)}" data-field="notes">${escapeHtmlText(item.notes || '')}</textarea>
+            </div>
           </div>
-          <div class="field-group">
-            <label for="${idPrefix}-type">Evidence Type</label>
-            <select id="${idPrefix}-type" data-list="ev-item" data-id="${escapeHtmlAttr(item.id)}" data-field="evidenceType">
-              ${EVIDENCE_TYPES.map(t => `<option value="${escapeHtmlAttr(t)}" ${item.evidenceType === t ? 'selected' : ''}>${escapeHtmlText(t)}</option>`).join('')}
-            </select>
-          </div>
-        </div>
-        <div class="grid-2">
-          <div class="field-group">
-            <label for="${idPrefix}-loc">Reference / Location (Safe URL or Doc Identifier)</label>
-            <input id="${idPrefix}-loc" type="text" data-list="ev-item" data-id="${escapeHtmlAttr(item.id)}" data-field="referenceLocation" value="${escapeHtmlAttr(item.referenceLocation)}" placeholder="https://... or DOC-402" />
-          </div>
-          <div class="field-group">
-            <label for="${idPrefix}-date">Date / Review Information</label>
-            <input id="${idPrefix}-date" type="text" data-list="ev-item" data-id="${escapeHtmlAttr(item.id)}" data-field="dateOrReviewInfo" value="${escapeHtmlAttr(item.dateOrReviewInfo)}" />
-          </div>
-        </div>
-        <div class="field-group">
-          <label for="${idPrefix}-notes">Notes (Optional)</label>
-          <textarea id="${idPrefix}-notes" data-list="ev-item" data-id="${escapeHtmlAttr(item.id)}" data-field="notes">${escapeHtmlText(item.notes || '')}</textarea>
-        </div>
+        `;
+        })
+        .join('')
+    : `
+      <div class="empty-state-box" id="empty-evidence">
+        <div class="empty-state-title">No Supporting Evidence Registered</div>
+        <p class="empty-state-desc">Register references to external model cards, data provenance records, audits, or impact assessments using safe URLs or document identifiers.</p>
+        <button type="button" class="btn-add" id="add-first-evidence-btn">+ Add First Evidence Item</button>
       </div>
     `;
-    })
-    .join('');
 
   // Render Review History Cards
-  const reviewHistoryHtml = (passport.lifecycle?.reviewHistory || [])
-    .map((rev, idx) => {
-      const idPrefix = `rev-${idx}-${rev.id}`;
-      return `
-      <div class="item-card" data-item-id="${escapeHtmlAttr(rev.id)}">
-        <div class="item-card-header">
-          <span class="item-card-title">Event #${idx + 1}: ${rev.eventType ? escapeHtmlText(rev.eventType) : 'Review Event'} (${escapeHtmlText(safeFormatDate(rev.date))})</span>
-          <button type="button" class="btn-danger btn-remove-review" data-id="${escapeHtmlAttr(rev.id)}">Remove</button>
-        </div>
-        <div class="grid-2">
-          <div class="field-group">
-            <label for="${idPrefix}-date">Review Date</label>
-            <input id="${idPrefix}-date" type="date" data-list="rev-item" data-id="${escapeHtmlAttr(rev.id)}" data-field="date" value="${escapeHtmlAttr(rev.date)}" />
+  const reviewHistoryHtml = (passport.lifecycle?.reviewHistory && passport.lifecycle.reviewHistory.length > 0)
+    ? passport.lifecycle.reviewHistory
+        .map((rev, idx) => {
+          const idPrefix = `rev-${idx}-${rev.id}`;
+          return `
+          <div class="item-card" data-item-id="${escapeHtmlAttr(rev.id)}">
+            <div class="item-card-header">
+              <span class="item-card-title">Event #${idx + 1}: ${rev.eventType ? escapeHtmlText(rev.eventType) : 'Review Event'} (${escapeHtmlText(safeFormatDate(rev.date))})</span>
+              <button type="button" class="btn-danger btn-remove-review" data-id="${escapeHtmlAttr(rev.id)}" aria-label="Remove review event #${idx + 1}: ${escapeHtmlAttr(rev.eventType || 'Review Event')}">Remove</button>
+            </div>
+            <div class="grid-2">
+              <div class="field-group">
+                <label for="${idPrefix}-date">Review Date</label>
+                <input id="${idPrefix}-date" type="date" data-list="rev-item" data-id="${escapeHtmlAttr(rev.id)}" data-field="date" value="${escapeHtmlAttr(rev.date)}" />
+              </div>
+              <div class="field-group">
+                <label for="${idPrefix}-type">Event Type</label>
+                <input id="${idPrefix}-type" type="text" data-list="rev-item" data-id="${escapeHtmlAttr(rev.id)}" data-field="eventType" value="${escapeHtmlAttr(rev.eventType)}" placeholder="e.g. Annual Review, Post-Incident" />
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="${idPrefix}-reviewers">Reviewers / Responsible Parties</label>
+              <input id="${idPrefix}-reviewers" type="text" data-list="rev-item" data-id="${escapeHtmlAttr(rev.id)}" data-field="reviewers" value="${escapeHtmlAttr(rev.reviewers)}" />
+            </div>
+            <div class="field-group">
+              <label for="${idPrefix}-changes">Change Summary</label>
+              <textarea id="${idPrefix}-changes" data-list="rev-item" data-id="${escapeHtmlAttr(rev.id)}" data-field="changeSummary">${escapeHtmlText(rev.changeSummary)}</textarea>
+            </div>
+            <div class="field-group">
+              <label for="${idPrefix}-decision">Decision and Rationale</label>
+              <textarea id="${idPrefix}-decision" data-list="rev-item" data-id="${escapeHtmlAttr(rev.id)}" data-field="decisionAndRationale">${escapeHtmlText(rev.decisionAndRationale)}</textarea>
+            </div>
           </div>
-          <div class="field-group">
-            <label for="${idPrefix}-type">Event Type</label>
-            <input id="${idPrefix}-type" type="text" data-list="rev-item" data-id="${escapeHtmlAttr(rev.id)}" data-field="eventType" value="${escapeHtmlAttr(rev.eventType)}" placeholder="e.g. Annual Review, Post-Incident" />
-          </div>
-        </div>
-        <div class="field-group">
-          <label for="${idPrefix}-reviewers">Reviewers / Responsible Parties</label>
-          <input id="${idPrefix}-reviewers" type="text" data-list="rev-item" data-id="${escapeHtmlAttr(rev.id)}" data-field="reviewers" value="${escapeHtmlAttr(rev.reviewers)}" />
-        </div>
-        <div class="field-group">
-          <label for="${idPrefix}-changes">Change Summary</label>
-          <textarea id="${idPrefix}-changes" data-list="rev-item" data-id="${escapeHtmlAttr(rev.id)}" data-field="changeSummary">${escapeHtmlText(rev.changeSummary)}</textarea>
-        </div>
-        <div class="field-group">
-          <label for="${idPrefix}-decision">Decision and Rationale</label>
-          <textarea id="${idPrefix}-decision" data-list="rev-item" data-id="${escapeHtmlAttr(rev.id)}" data-field="decisionAndRationale">${escapeHtmlText(rev.decisionAndRationale)}</textarea>
-        </div>
+        `;
+        })
+        .join('')
+    : `
+      <div class="empty-state-box" id="empty-reviews">
+        <div class="empty-state-title">No Review Events Documented</div>
+        <p class="empty-state-desc">Maintain an administrative record of periodic governance reviews, policy revisions, model updates, or post-incident reviews.</p>
+        <button type="button" class="btn-add" id="add-first-review-btn">+ Add First Review Event</button>
       </div>
     `;
-    })
-    .join('');
 
   editorRoot.innerHTML = `
+    <!-- Section Navigation Quick-Jump Bar -->
+    <nav class="section-nav" aria-label="Passport Sections Navigation">
+      <div class="section-nav-inner">
+        <a href="#sec-readiness" class="nav-pill">Readiness</a>
+        <a href="#sec-identity" class="nav-pill">Identity</a>
+        <a href="#sec-roles" class="nav-pill">Roles</a>
+        <a href="#sec-model" class="nav-pill">Model</a>
+        <a href="#sec-data" class="nav-pill">Data</a>
+        <a href="#sec-risks" class="nav-pill">Risks</a>
+        <a href="#sec-evaluations" class="nav-pill">Evaluations</a>
+        <a href="#sec-evidence" class="nav-pill">Evidence</a>
+        <a href="#sec-oversight" class="nav-pill">Oversight</a>
+        <a href="#sec-lifecycle" class="nav-pill">Lifecycle</a>
+        <a href="#notes-section" class="nav-pill">Notes</a>
+      </div>
+    </nav>
+
     <!-- Approval Readiness Assessment Card -->
-    <div class="readiness-container" id="readiness-summary-card">
+    <div class="readiness-container" id="sec-readiness">
       <div class="readiness-header">
         <h2 style="border:none; margin:0; padding:0; font-size: 0.9375rem;">Approval Readiness Assessment</h2>
         <span class="readiness-score">${readiness.passedCount} of ${readiness.totalCount} Checks Passed</span>
@@ -334,7 +399,7 @@ export function renderEditor(target?: HTMLElement | null): void {
     </div>
 
     <!-- Section 1: System Identity -->
-    <div class="section-card">
+    <div class="section-card" id="sec-identity">
       <h2>System Identity</h2>
       ${renderField('identity', 'systemName', 'System Name', passport.identity.systemName)}
       ${renderField('identity', 'owner', 'Legacy Owner (Preserved)', passport.identity.owner)}
@@ -345,7 +410,7 @@ export function renderEditor(target?: HTMLElement | null): void {
     </div>
 
     <!-- Section 2: Structured Human Accountability -->
-    <div class="section-card">
+    <div class="section-card" id="sec-roles">
       <h2>Structured Human Accountability</h2>
       <p class="section-desc">Designated governance roles. Assignments are flexible; individuals may fulfill multiple roles where appropriate.</p>
       ${renderField('governance', 'systemOwner', 'System Owner (Operational / Business)', passport.governance?.roles?.systemOwner || '', false, 'text', 'roles')}
@@ -355,7 +420,7 @@ export function renderEditor(target?: HTMLElement | null): void {
     </div>
 
     <!-- Section 3: Model Details -->
-    <div class="section-card">
+    <div class="section-card" id="sec-model">
       <h2>Model Details / Model Card</h2>
       ${renderField('model', 'modelType', 'Model Type', passport.model.modelType)}
       ${renderField('model', 'provider', 'Provider', passport.model.provider)}
@@ -367,7 +432,7 @@ export function renderEditor(target?: HTMLElement | null): void {
     </div>
 
     <!-- Section 4: Data Context -->
-    <div class="section-card">
+    <div class="section-card" id="sec-data">
       <h2>Data Context / Data Card</h2>
       ${renderField('data', 'sources', 'Data Sources', passport.data.sources, true)}
       ${renderField('data', 'sensitivity', 'Sensitivity', passport.data.sensitivity)}
@@ -378,7 +443,7 @@ export function renderEditor(target?: HTMLElement | null): void {
     </div>
 
     <!-- Section 5: Risk and Impact -->
-    <div class="section-card">
+    <div class="section-card" id="sec-risks">
       <h2>Risk and Impact Overview</h2>
       ${renderField('risk', 'biasFairness', 'Bias and Fairness', passport.risk.biasFairness, true)}
       ${renderField('risk', 'privacy', 'Privacy', passport.risk.privacy, true)}
@@ -398,7 +463,7 @@ export function renderEditor(target?: HTMLElement | null): void {
     </div>
 
     <!-- Section 6: Evaluation & Performance Evidence -->
-    <div class="section-card">
+    <div class="section-card" id="sec-evaluations">
       <h2>System Evaluation & Performance Evidence</h2>
       <p class="section-desc">Qualitative and quantitative evidence of evaluation. Benchmarks provide governance context but do not automate compliance decisions.</p>
       <div id="eval-items-container">
@@ -408,7 +473,7 @@ export function renderEditor(target?: HTMLElement | null): void {
     </div>
 
     <!-- Section 7: Supporting Evidence Register -->
-    <div class="section-card">
+    <div class="section-card" id="sec-evidence">
       <h2>Supporting Evidence Register</h2>
       <p class="section-desc">Reference repository for model cards, data cards, impact assessments, and audits. Safe external URLs and internal identifiers are supported without file uploads.</p>
       <div id="evidence-items-container">
@@ -418,7 +483,7 @@ export function renderEditor(target?: HTMLElement | null): void {
     </div>
 
     <!-- Section 8: Governance and Oversight -->
-    <div class="section-card">
+    <div class="section-card" id="sec-oversight">
       <h2>Governance and Oversight</h2>
       ${renderField('governance', 'humanOversight', 'Human Oversight', passport.governance.humanOversight, true)}
       ${renderField('governance', 'decisionBoundaries', 'Decision Boundaries', passport.governance.decisionBoundaries, true)}
@@ -434,7 +499,7 @@ export function renderEditor(target?: HTMLElement | null): void {
     </div>
 
     <!-- Section 9: Lifecycle and Review -->
-    <div class="section-card">
+    <div class="section-card" id="sec-lifecycle">
       <h2>Lifecycle and Review</h2>
       ${renderField('lifecycle', 'lastReviewDate', 'Last Review Date', passport.lifecycle.lastReviewDate, false, 'date')}
       ${renderField('lifecycle', 'nextReviewDate', 'Next Review Date', passport.lifecycle.nextReviewDate, false, 'date')}
@@ -511,44 +576,100 @@ export function renderEditor(target?: HTMLElement | null): void {
     });
   });
 
-  // Add / Remove buttons event listeners
-  editorRoot.querySelector('#add-risk-btn')?.addEventListener('click', () => {
-    store.addRiskItem();
-  });
+  // Helper for adding and auto-focusing newly added card
+  const handleAddRisk = () => {
+    const newItem = store.addRiskItem();
+    setTimeout(() => {
+      editorRoot.querySelector<HTMLTextAreaElement>(`textarea[data-list="risk-item"][data-id="${newItem.id}"][data-field="description"]`)?.focus();
+    }, 0);
+  };
+  editorRoot.querySelector('#add-risk-btn')?.addEventListener('click', handleAddRisk);
+  editorRoot.querySelector('#add-first-risk-btn')?.addEventListener('click', handleAddRisk);
+
   editorRoot.querySelectorAll<HTMLButtonElement>('.btn-remove-risk').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.id!;
+      const item = passport.risk?.items?.find(r => r.id === id);
+      if (item && item.description.trim()) {
+        const ok = window.confirm(`Remove risk "${item.description.slice(0, 30)}..."?`);
+        if (!ok) return;
+      }
       store.removeRiskItem(id);
+      setTimeout(() => {
+        editorRoot.querySelector<HTMLButtonElement>('#add-risk-btn, #add-first-risk-btn')?.focus();
+      }, 0);
     });
   });
 
-  editorRoot.querySelector('#add-eval-btn')?.addEventListener('click', () => {
-    store.addEvaluationItem();
-  });
+  const handleAddEval = () => {
+    const newItem = store.addEvaluationItem();
+    setTimeout(() => {
+      editorRoot.querySelector<HTMLInputElement>(`input[data-list="eval-item"][data-id="${newItem.id}"][data-field="metricName"]`)?.focus();
+    }, 0);
+  };
+  editorRoot.querySelector('#add-eval-btn')?.addEventListener('click', handleAddEval);
+  editorRoot.querySelector('#add-first-eval-btn')?.addEventListener('click', handleAddEval);
+
   editorRoot.querySelectorAll<HTMLButtonElement>('.btn-remove-eval').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.id!;
+      const item = passport.evaluations?.find(ev => ev.id === id);
+      if (item && item.metricName.trim()) {
+        const ok = window.confirm(`Remove evaluation "${item.metricName}"?`);
+        if (!ok) return;
+      }
       store.removeEvaluationItem(id);
+      setTimeout(() => {
+        editorRoot.querySelector<HTMLButtonElement>('#add-eval-btn, #add-first-eval-btn')?.focus();
+      }, 0);
     });
   });
 
-  editorRoot.querySelector('#add-evidence-btn')?.addEventListener('click', () => {
-    store.addEvidenceItem();
-  });
+  const handleAddEvidence = () => {
+    const newItem = store.addEvidenceItem();
+    setTimeout(() => {
+      editorRoot.querySelector<HTMLInputElement>(`input[data-list="ev-item"][data-id="${newItem.id}"][data-field="title"]`)?.focus();
+    }, 0);
+  };
+  editorRoot.querySelector('#add-evidence-btn')?.addEventListener('click', handleAddEvidence);
+  editorRoot.querySelector('#add-first-evidence-btn')?.addEventListener('click', handleAddEvidence);
+
   editorRoot.querySelectorAll<HTMLButtonElement>('.btn-remove-evidence').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.id!;
+      const item = passport.evidenceRegister?.find(ev => ev.id === id);
+      if (item && item.title.trim()) {
+        const ok = window.confirm(`Remove evidence "${item.title}"?`);
+        if (!ok) return;
+      }
       store.removeEvidenceItem(id);
+      setTimeout(() => {
+        editorRoot.querySelector<HTMLButtonElement>('#add-evidence-btn, #add-first-evidence-btn')?.focus();
+      }, 0);
     });
   });
 
-  editorRoot.querySelector('#add-review-btn')?.addEventListener('click', () => {
-    store.addReviewEvent();
-  });
+  const handleAddReview = () => {
+    const newItem = store.addReviewEvent();
+    setTimeout(() => {
+      editorRoot.querySelector<HTMLInputElement>(`input[data-list="rev-item"][data-id="${newItem.id}"][data-field="eventType"]`)?.focus();
+    }, 0);
+  };
+  editorRoot.querySelector('#add-review-btn')?.addEventListener('click', handleAddReview);
+  editorRoot.querySelector('#add-first-review-btn')?.addEventListener('click', handleAddReview);
+
   editorRoot.querySelectorAll<HTMLButtonElement>('.btn-remove-review').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.id!;
+      const item = passport.lifecycle?.reviewHistory?.find(r => r.id === id);
+      if (item && item.changeSummary.trim()) {
+        const ok = window.confirm(`Remove review event "${item.eventType || 'Review'}"?`);
+        if (!ok) return;
+      }
       store.removeReviewEvent(id);
+      setTimeout(() => {
+        editorRoot.querySelector<HTMLButtonElement>('#add-review-btn, #add-first-review-btn')?.focus();
+      }, 0);
     });
   });
 }
@@ -596,15 +717,16 @@ export function renderPreview(target?: HTMLElement | null): void {
   // Structured Risk Table in Preview
   const riskTableHtml = (passport.risk?.items && passport.risk.items.length > 0)
     ? `
-      <table class="preview-table">
+      <table class="preview-table" aria-label="Structured Risk Summaries Table">
+        <caption class="sr-only">Structured Risk Summaries Table</caption>
         <thead>
           <tr>
-            <th>Risk / Failure Mode</th>
-            <th>Severity</th>
-            <th>Likelihood</th>
-            <th>Mitigation / Control</th>
-            <th>Residual</th>
-            <th>Ref</th>
+            <th scope="col">Risk / Failure Mode</th>
+            <th scope="col">Severity</th>
+            <th scope="col">Likelihood</th>
+            <th scope="col">Mitigation / Control</th>
+            <th scope="col">Residual</th>
+            <th scope="col">Ref</th>
           </tr>
         </thead>
         <tbody>
@@ -626,16 +748,17 @@ export function renderPreview(target?: HTMLElement | null): void {
   // Evaluation Table in Preview
   const evalTableHtml = (passport.evaluations && passport.evaluations.length > 0)
     ? `
-      <table class="preview-table">
+      <table class="preview-table" aria-label="System Evaluation & Performance Evidence Table">
+        <caption class="sr-only">System Evaluation & Performance Evidence Table</caption>
         <thead>
           <tr>
-            <th>Metric / Name</th>
-            <th>Context / Dataset</th>
-            <th>Observed Result</th>
-            <th>Acceptance Target</th>
-            <th>Date</th>
-            <th>Outcome</th>
-            <th>Ref</th>
+            <th scope="col">Metric / Name</th>
+            <th scope="col">Context / Dataset</th>
+            <th scope="col">Observed Result</th>
+            <th scope="col">Acceptance Target</th>
+            <th scope="col">Date</th>
+            <th scope="col">Outcome</th>
+            <th scope="col">Ref</th>
           </tr>
         </thead>
         <tbody>
@@ -664,14 +787,15 @@ export function renderPreview(target?: HTMLElement | null): void {
   // Evidence Register Table in Preview
   const evidenceTableHtml = (passport.evidenceRegister && passport.evidenceRegister.length > 0)
     ? `
-      <table class="preview-table">
+      <table class="preview-table" aria-label="Supporting Evidence Register Table">
+        <caption class="sr-only">Supporting Evidence Register Table</caption>
         <thead>
           <tr>
-            <th>Title</th>
-            <th>Type</th>
-            <th>Location / Ref</th>
-            <th>Date / Review</th>
-            <th>Notes</th>
+            <th scope="col">Title</th>
+            <th scope="col">Type</th>
+            <th scope="col">Location / Ref</th>
+            <th scope="col">Date / Review</th>
+            <th scope="col">Notes</th>
           </tr>
         </thead>
         <tbody>
@@ -698,14 +822,15 @@ export function renderPreview(target?: HTMLElement | null): void {
   // Review History Table in Preview
   const reviewHistoryTableHtml = (passport.lifecycle?.reviewHistory && passport.lifecycle.reviewHistory.length > 0)
     ? `
-      <table class="preview-table">
+      <table class="preview-table" aria-label="Review History Table">
+        <caption class="sr-only">Review History Table</caption>
         <thead>
           <tr>
-            <th>Date</th>
-            <th>Event Type</th>
-            <th>Reviewers</th>
-            <th>Change Summary</th>
-            <th>Decision & Rationale</th>
+            <th scope="col">Date</th>
+            <th scope="col">Event Type</th>
+            <th scope="col">Reviewers</th>
+            <th scope="col">Change Summary</th>
+            <th scope="col">Decision & Rationale</th>
           </tr>
         </thead>
         <tbody>
@@ -865,6 +990,13 @@ export function renderPreview(target?: HTMLElement | null): void {
       </div>
     `
       : ''}
+
+    <!-- Dedicated Print Report Footer -->
+    <div class="print-only-footer" aria-hidden="true">
+      <strong>CloudPedagogy AI System Governance Passport</strong> — Confidential Administrative Record
+      <br />
+      <em>Notice: Administrative documentation completeness does not constitute regulatory certification, safety verification, or legal compliance. Formal system authorization requires designated human decision-makers.</em>
+    </div>
   `;
 }
 
@@ -1006,15 +1138,30 @@ export function initApp(): void {
 
   document.getElementById('export-json')?.addEventListener('click', () => {
     const passport = store.getPassport();
-    const rawJson = JSON.stringify(passport, null, 2);
+    const rawJson = store.exportPassportJSON();
     const blob = new Blob([rawJson], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = sanitizeFilename(passport.identity?.systemName || 'export', 'json');
+    const name = passport.identity?.systemName?.trim() || 'passport';
+    a.download = sanitizeFilename(name, 'json');
     a.click();
     URL.revokeObjectURL(url);
-    showBanner('Passport exported as JSON.', 'success');
+    showBanner(`Exported active AI system "${name}" as JSON.`, 'success');
+  });
+
+  document.getElementById('export-registry-json')?.addEventListener('click', () => {
+    const registry = store.getRegistry();
+    const rawJson = store.exportRegistryJSON();
+    const blob = new Blob([rawJson], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const dateStr = new Date().toISOString().slice(0, 10);
+    a.download = `cp_governance_registry_backup_${dateStr}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showBanner(`Exported full multi-system registry backup (${registry.passports.length} systems) as JSON.`, 'success');
   });
 
   document.getElementById('export-markdown')?.addEventListener('click', () => {
@@ -1024,10 +1171,15 @@ export function initApp(): void {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = sanitizeFilename(passport.identity?.systemName || 'export', 'md');
+    const name = passport.identity?.systemName?.trim() || 'export';
+    a.download = sanitizeFilename(name, 'md');
     a.click();
     URL.revokeObjectURL(url);
-    showBanner('Passport exported as Markdown.', 'success');
+    showBanner('Passport exported as Markdown report.', 'success');
+  });
+
+  document.getElementById('print-report')?.addEventListener('click', () => {
+    window.print();
   });
 
   document.getElementById('import-json')?.addEventListener('click', () => {
@@ -1046,10 +1198,28 @@ export function initApp(): void {
       const content = re.target?.result as string;
       const current = store.getPassport();
 
+      // Detect if importing full registry or single passport
+      let isRegistry = false;
+      let passportCount = 1;
+      let systemLabel = 'single passport';
+      try {
+        const parsed = JSON.parse(content);
+        if (parsed && parsed.version === 2 && Array.isArray(parsed.passports)) {
+          isRegistry = true;
+          passportCount = parsed.passports.length;
+          systemLabel = `multi-system registry (${passportCount} systems)`;
+        } else if (parsed && parsed.identity?.systemName) {
+          systemLabel = `passport "${parsed.identity.systemName}"`;
+        }
+      } catch {
+        // Syntax error will be caught cleanly by importJSON
+      }
+
       if (isPassportPopulated(current)) {
-        const ok = window.confirm(
-          'Importing this file will replace or add to your local systems. Your current passport will be saved to a local backup. Continue?'
-        );
+        const confirmMsg = isRegistry
+          ? `Importing complete ${systemLabel}. This will load all contained AI systems into your workspace. A safety backup of your current passport will be preserved. Continue?`
+          : `Importing ${systemLabel}. This will add to or update your local systems. A safety backup of your current passport will be preserved. Continue?`;
+        const ok = window.confirm(confirmMsg);
         if (!ok) return;
       }
 
@@ -1057,8 +1227,8 @@ export function initApp(): void {
       if (result.success) {
         const backupNote = result.backedUp ? ' Previous passport was backed up.' : '';
         const msg = result.warnings.length > 0
-          ? `Imported successfully with notes: ${result.warnings.join(' ')}${backupNote}`
-          : `Passport JSON imported successfully.${backupNote}`;
+          ? `Imported ${systemLabel} successfully with notes: ${result.warnings.join(' ')}${backupNote}`
+          : `Imported ${systemLabel} successfully.${backupNote}`;
         showBanner(msg, 'success');
       } else {
         showBanner(`Import failed: ${result.errors.join('; ')}`, 'error', true);

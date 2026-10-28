@@ -947,6 +947,20 @@ export class Store {
     }
   }
 
+  /**
+   * Serializes the entire multi-system registry to pretty-printed JSON.
+   */
+  public exportRegistryJSON(): string {
+    return JSON.stringify(this.registry, null, 2);
+  }
+
+  /**
+   * Serializes the currently active AI system passport to pretty-printed JSON.
+   */
+  public exportPassportJSON(): string {
+    return JSON.stringify(this.getPassport(), null, 2);
+  }
+
   // --- Persistence & Storage Error Handling ---
 
   private save(): void {

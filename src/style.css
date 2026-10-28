@@ -570,3 +570,262 @@ details[open] .collapsible-trigger h2 {
     grid-template-columns: 1fr;
   }
 }
+
+/* Accessibility Skip Link */
+.skip-link {
+  position: absolute;
+  top: -100px;
+  left: 1rem;
+  background: var(--accent-color);
+  color: #ffffff;
+  padding: 0.5rem 1rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  z-index: 1000;
+  border-radius: 0 0 4px 4px;
+  text-decoration: none;
+  transition: top 0.2s ease;
+}
+
+.skip-link:focus {
+  top: 0;
+  outline: 3px solid #0284c7;
+  outline-offset: 2px;
+}
+
+/* Active System Indicator in Header */
+.active-system-indicator {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.system-count-badge {
+  background-color: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  padding: 0.2rem 0.5rem;
+  border-radius: 3px;
+  font-weight: 600;
+  color: #334155;
+  white-space: nowrap;
+}
+
+/* Section Navigation Quick-Jump Bar */
+.section-nav {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background-color: #ffffff;
+  border-bottom: 1px solid var(--border-color);
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 1.5rem;
+  border-radius: 4px;
+}
+
+.section-nav-inner {
+  display: flex;
+  gap: 0.35rem;
+  overflow-x: auto;
+  white-space: nowrap;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+
+.nav-pill {
+  display: inline-block;
+  padding: 0.25rem 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: none;
+  border-radius: 12px;
+  background-color: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  transition: all 0.15s ease;
+}
+
+.nav-pill:hover {
+  background-color: #e2e8f0;
+  color: var(--text-primary);
+  border-color: #cbd5e1;
+}
+
+.nav-pill:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+/* Helpful Empty States for Structured Lists */
+.empty-state-box {
+  padding: 1.25rem 1rem;
+  text-align: center;
+  background-color: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 4px;
+  margin-bottom: 0.75rem;
+}
+
+.empty-state-title {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 0.25rem;
+}
+
+.empty-state-desc {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  margin: 0 auto 0.75rem auto;
+  max-width: 480px;
+  line-height: 1.4;
+}
+
+/* Print Only Elements (Hidden by default on screen) */
+.print-only-footer {
+  display: none;
+}
+
+/* Dedicated Print Stylesheet */
+@media print {
+  /* Hide interactive application controls */
+  header,
+  .registry-controls,
+  .actions,
+  .status-banner,
+  .editor-pane,
+  .section-nav,
+  .skip-link,
+  #file-input,
+  button,
+  .btn-add,
+  .btn-danger {
+    display: none !important;
+  }
+
+  /* Reset body and container for printing */
+  html, body, #app {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 10pt;
+    line-height: 1.4;
+  }
+
+  main {
+    display: block !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .preview-pane {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  .preview-content {
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .preview-header {
+    page-break-after: avoid;
+    break-after: avoid;
+    border-bottom: 2pt solid #000000;
+    margin-bottom: 1rem;
+    padding-bottom: 0.5rem;
+  }
+
+  .preview-header h1 {
+    font-size: 16pt !important;
+    margin: 0 0 0.4rem 0;
+  }
+
+  .preview-section {
+    page-break-inside: avoid;
+    break-inside: avoid;
+    margin-bottom: 1.25rem;
+  }
+
+  .preview-section h3 {
+    font-size: 11pt !important;
+    color: #000000 !important;
+    border-bottom: 1pt solid #888888;
+    padding-bottom: 0.2rem;
+    margin-bottom: 0.5rem;
+    page-break-after: avoid;
+    break-after: avoid;
+  }
+
+  .preview-table {
+    page-break-inside: auto;
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0.5rem 0 1rem 0;
+    font-size: 8.5pt;
+  }
+
+  .preview-table th,
+  .preview-table td {
+    border: 1pt solid #999999;
+    padding: 4pt 6pt;
+    color: #000000;
+  }
+
+  .preview-table th {
+    background-color: #f0f0f0 !important;
+    font-weight: 700;
+    color: #000000 !important;
+  }
+
+  .preview-table tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .readiness-container {
+    page-break-inside: avoid;
+    break-inside: avoid;
+    border: 1pt solid #999999;
+    padding: 8pt;
+    margin-bottom: 1rem;
+    background: #ffffff !important;
+  }
+
+  .safeguard-box {
+    border-left: 2pt solid #444444;
+    padding: 6pt;
+    font-size: 8pt;
+    background: #fbfbfb !important;
+    color: #333333 !important;
+  }
+
+  .preview-link {
+    color: #000000 !important;
+    text-decoration: underline;
+    word-break: break-all;
+  }
+
+  .print-only-footer {
+    display: block !important;
+    margin-top: 2rem;
+    padding-top: 0.5rem;
+    border-top: 1pt solid #999999;
+    font-size: 7.5pt;
+    color: #444444;
+    text-align: center;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}

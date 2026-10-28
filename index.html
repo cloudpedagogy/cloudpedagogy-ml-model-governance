@@ -8,6 +8,8 @@
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
+    <a href="#editor-root" class="skip-link">Skip to editor</a>
+    <a href="#preview-root" class="skip-link">Skip to report preview</a>
     <div id="app">
       <header>
         <div class="left">
@@ -18,14 +20,17 @@
             <button type="button" id="new-system-btn" title="Create a new AI System Passport">+ New System</button>
             <button type="button" id="delete-system-btn" title="Delete current AI System Passport">Delete</button>
           </div>
+          <div id="active-system-indicator" class="active-system-indicator" aria-live="polite"></div>
         </div>
         <div class="actions">
-          <button type="button" id="load-demo">Load Demo</button>
-          <button type="button" id="reset-passport">Reset</button>
-          <button type="button" id="restore-backup" class="hidden">Restore Backup</button>
-          <button type="button" id="import-json">Import JSON</button>
-          <button type="button" id="export-json">Export JSON</button>
-          <button type="button" id="export-markdown" class="primary">Export Markdown</button>
+          <button type="button" id="load-demo" title="Load example AI governance passport">Load Demo</button>
+          <button type="button" id="reset-passport" title="Reset current passport to defaults">Reset</button>
+          <button type="button" id="restore-backup" class="hidden" title="Restore previous recovery backup">Restore Backup</button>
+          <button type="button" id="import-json" title="Import passport or multi-system registry JSON file">Import JSON</button>
+          <button type="button" id="export-json" title="Export active AI system as JSON">Export System (JSON)</button>
+          <button type="button" id="export-registry-json" title="Backup all AI systems in the registry as JSON">Backup All (JSON)</button>
+          <button type="button" id="export-markdown" class="primary" title="Export markdown documentation">Export Markdown</button>
+          <button type="button" id="print-report" title="Print or save formal governance report as PDF">Print / PDF</button>
         </div>
       </header>
       <div id="status-banner" role="status" aria-live="polite" class="status-banner hidden"></div>
