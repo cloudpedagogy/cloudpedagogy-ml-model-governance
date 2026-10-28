@@ -115,6 +115,12 @@ The application provides clearly differentiated export and import mechanisms:
 ### Protective Recovery Safeguards
 Before performing any potentially destructive operation (system deletion, demo data loading, record reset, or JSON import over populated records), the store automatically creates a protective snapshot in local storage. Destructive operations are blocked if protective backup creation fails.
 
+> [!IMPORTANT]
+> **Single-Passport Recovery Scope & Full-Registry Backup**
+> The in-browser protective backup (`Restore Backup`) stores a single snapshot preserving only the **previously active AI system passport**, not the entire previous multi-system registry.
+>
+> When importing a complete multi-system registry file, the pre-existing active passport is safely backed up, but any secondary systems in the pre-existing registry will be replaced. **Always download a "Backup All (JSON)" file before replacing your registry**, because complete recovery of all pre-existing systems requires re-importing that downloaded file.
+
 ---
 
 ## 9. Dedicated Print & PDF Reporting

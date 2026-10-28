@@ -301,6 +301,66 @@ describe('Batch 3 — Navigation, Usability, Reporting, and Accessibility', () =
       expect(restoreRes.success).toBe(true);
       expect(localStore.getPassport().identity.systemName).toBe('Populated Work In Progress');
     });
+
+    it('documents and verifies that in-browser protective backup preserves only the active passport when importing a registry', () => {
+      const localStore = new Store();
+      // Setup Registry A with two populated systems
+      localStore.updateField('identity', 'systemName', 'System A1 (Active)');
+      localStore.updateField('identity', 'purpose', 'Purpose A1');
+      localStore.createPassport('System A2 (Secondary)');
+      localStore.updateField('identity', 'purpose', 'Purpose A2');
+
+      // Set active back to A1 before import
+      const sysA1Id = localStore.getPassports().find(p => p.identity.systemName === 'System A1 (Active)')!.id;
+      localStore.setActivePassport(sysA1Id);
+      expect(localStore.getPassports().length).toBe(2);
+
+      // Import Registry B with two different systems
+      const registryB = {
+        version: 2,
+        activeId: 'b1',
+        passports: [
+          {
+            id: 'b1',
+            schemaVersion: 2,
+            identity: { systemName: 'System B1', version: '1.0' },
+            lifecycle: { stage: 'deployed', reviewHistory: [] },
+            risk: { level: 'low', items: [] },
+            evaluations: [],
+            evidenceRegister: []
+          },
+          {
+            id: 'b2',
+            schemaVersion: 2,
+            identity: { systemName: 'System B2', version: '1.0' },
+            lifecycle: { stage: 'development', reviewHistory: [] },
+            risk: { level: 'medium', items: [] },
+            evaluations: [],
+            evidenceRegister: []
+          }
+        ]
+      };
+
+      const result = localStore.importJSON(JSON.stringify(registryB));
+      expect(result.success).toBe(true);
+      expect(result.backedUp).toBe(true);
+
+      // Registry now contains Registry B systems
+      expect(localStore.getPassports().length).toBe(2);
+      expect(localStore.getPassport().identity.systemName).toBe('System B1');
+
+      // Restoring backup recovers System A1 (the active passport) into the workspace
+      const restoreRes = localStore.restoreBackup();
+      expect(restoreRes.success).toBe(true);
+
+      const passportsAfterRestore = localStore.getPassports();
+      const hasA1 = passportsAfterRestore.some(p => p.identity.systemName === 'System A1 (Active)');
+      const hasA2 = passportsAfterRestore.some(p => p.identity.systemName === 'System A2 (Secondary)');
+
+      expect(hasA1).toBe(true);
+      // Secondary system A2 is not in the single-passport backup (architectural limitation)
+      expect(hasA2).toBe(false);
+    });
   });
 
   describe('5. Skip Links and Accessibility Landmarks', () => {

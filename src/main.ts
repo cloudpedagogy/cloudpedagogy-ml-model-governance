@@ -1217,7 +1217,7 @@ export function initApp(): void {
 
       if (isPassportPopulated(current)) {
         const confirmMsg = isRegistry
-          ? `Importing complete ${systemLabel}. This will load all contained AI systems into your workspace. A safety backup of your current passport will be preserved. Continue?`
+          ? `Importing complete ${systemLabel}. This will load all contained AI systems into your workspace.\n\nNotice: The in-browser protective backup preserves only your previously active passport, not the entire previous registry. Download "Backup All (JSON)" first if you wish to preserve all current systems.\n\nContinue?`
           : `Importing ${systemLabel}. This will add to or update your local systems. A safety backup of your current passport will be preserved. Continue?`;
         const ok = window.confirm(confirmMsg);
         if (!ok) return;
@@ -1225,7 +1225,11 @@ export function initApp(): void {
 
       const result = store.importJSON(content);
       if (result.success) {
-        const backupNote = result.backedUp ? ' Previous passport was backed up.' : '';
+        const backupNote = result.backedUp
+          ? (isRegistry
+              ? ' Previously active passport was backed up (use "Backup All" for complete registry preservation).'
+              : ' Previous passport was backed up.')
+          : '';
         const msg = result.warnings.length > 0
           ? `Imported ${systemLabel} successfully with notes: ${result.warnings.join(' ')}${backupNote}`
           : `Imported ${systemLabel} successfully.${backupNote}`;
