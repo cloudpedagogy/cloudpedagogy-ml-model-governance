@@ -63,15 +63,21 @@ export class Store {
   }
 
   private preserveCorruptedData(rawData: string, reason: string): void {
+    let savedToRecovery = false;
     try {
       localStorage.setItem(CORRUPTED_KEY, rawData);
+      savedToRecovery = true;
     } catch (e) {
       console.warn('Could not store corrupted data backup in localStorage:', e);
     }
 
+    const locationText = savedToRecovery
+      ? 'A copy has been preserved in recovery storage.'
+      : 'Recovery storage write failed (storage may be full). Raw corrupted data is retained in memory.';
+
     this.corruptedNotice = {
       type: 'warning',
-      message: `${reason} A copy has been preserved in recovery storage. The editor loaded with a fresh passport so you can continue working without a blank screen.`,
+      message: `${reason} ${locationText} The editor loaded with a fresh passport so you can continue working without a blank screen.`,
       rawCorruptedData: rawData,
     };
   }
@@ -216,15 +222,36 @@ export class Store {
     }
   }
 
-  public reset(): void {
-    this.createBackup();
+  public reset(): { success: boolean; backedUp: boolean; error?: string } {
+    let backedUp = false;
+    if (isPassportPopulated(this.passport)) {
+      backedUp = this.createBackup();
+      if (!backedUp) {
+        return {
+          success: false,
+          backedUp: false,
+          error: 'Safety backup failed (storage full or unavailable). Passport was not reset to prevent data loss. Please export your passport to JSON first.',
+        };
+      }
+    }
     this.passport = createDefaultPassport();
     this.save();
     this.notify({ type: 'full-replace' });
+    return { success: true, backedUp };
   }
 
-  public loadDemoData(): void {
-    this.createBackup();
+  public loadDemoData(): { success: boolean; backedUp: boolean; error?: string } {
+    let backedUp = false;
+    if (isPassportPopulated(this.passport)) {
+      backedUp = this.createBackup();
+      if (!backedUp) {
+        return {
+          success: false,
+          backedUp: false,
+          error: 'Safety backup failed (storage full or unavailable). Demo data was not loaded to prevent data loss. Please export your passport to JSON first.',
+        };
+      }
+    }
     const now = new Date().toISOString();
     this.passport = {
       schemaVersion: 1,
@@ -286,9 +313,10 @@ export class Store {
     };
     this.save();
     this.notify({ type: 'full-replace' });
+    return { success: true, backedUp };
   }
 
-  public importJSON(jsonStr: string): { success: boolean; errors: string[]; warnings: string[] } {
+  public importJSON(jsonStr: string): { success: boolean; backedUp: boolean; errors: string[]; warnings: string[] } {
     try {
       const parsed = JSON.parse(jsonStr);
       const validation = validatePassport(parsed);
@@ -296,13 +324,24 @@ export class Store {
       if (!validation.valid || !validation.passport) {
         return {
           success: false,
+          backedUp: false,
           errors: validation.errors.length > 0 ? validation.errors : ['Provided JSON did not match a valid Governance Passport.'],
           warnings: validation.warnings,
         };
       }
 
-      // Create a backup of current user data before replacing
-      this.createBackup();
+      let backedUp = false;
+      if (isPassportPopulated(this.passport)) {
+        backedUp = this.createBackup();
+        if (!backedUp) {
+          return {
+            success: false,
+            backedUp: false,
+            errors: ['Safety backup failed (storage full or unavailable). Import was blocked to prevent overwriting your current data. Please export your current passport to JSON first.'],
+            warnings: validation.warnings,
+          };
+        }
+      }
 
       this.passport = validation.passport;
       this.passport.updatedAt = new Date().toISOString();
@@ -311,12 +350,14 @@ export class Store {
 
       return {
         success: true,
+        backedUp,
         errors: [],
         warnings: validation.warnings,
       };
     } catch (parseError: any) {
       return {
         success: false,
+        backedUp: false,
         errors: [`Invalid JSON syntax: ${parseError?.message || 'Could not parse file as JSON'}`],
         warnings: [],
       };

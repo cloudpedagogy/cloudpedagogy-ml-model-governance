@@ -357,8 +357,15 @@ export function initApp(): void {
       );
       if (!ok) return;
     }
-    store.loadDemoData();
-    showBanner('Demo data loaded. Previous passport was backed up.', 'success');
+    const result = store.loadDemoData();
+    if (result.success) {
+      const msg = result.backedUp
+        ? 'Demo data loaded. Previous passport was backed up.'
+        : 'Demo data loaded.';
+      showBanner(msg, 'success');
+    } else {
+      showBanner(result.error || 'Failed to load demo data.', 'error', true);
+    }
   });
 
   document.getElementById('reset-passport')?.addEventListener('click', () => {
@@ -369,8 +376,15 @@ export function initApp(): void {
       );
       if (!ok) return;
     }
-    store.reset();
-    showBanner('Passport reset to default. Previous passport was backed up.', 'info');
+    const result = store.reset();
+    if (result.success) {
+      const msg = result.backedUp
+        ? 'Passport reset to default. Previous passport was backed up.'
+        : 'Passport reset to default.';
+      showBanner(msg, 'info');
+    } else {
+      showBanner(result.error || 'Failed to reset passport.', 'error', true);
+    }
   });
 
   restoreBackupBtn?.addEventListener('click', () => {
@@ -436,9 +450,10 @@ export function initApp(): void {
 
       const result = store.importJSON(content);
       if (result.success) {
+        const backupNote = result.backedUp ? ' Previous passport was backed up.' : '';
         const msg = result.warnings.length > 0
-          ? `Imported successfully with notes: ${result.warnings.join(' ')}`
-          : 'Passport JSON imported successfully.';
+          ? `Imported successfully with notes: ${result.warnings.join(' ')}${backupNote}`
+          : `Passport JSON imported successfully.${backupNote}`;
         showBanner(msg, 'success');
       } else {
         showBanner(`Import failed: ${result.errors.join('; ')}`, 'error', true);

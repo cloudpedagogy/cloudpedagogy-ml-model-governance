@@ -1,14 +1,21 @@
 /**
- * Tests for local storage persistence, corrupted data recovery, and quota handling.
+ * Tests for local storage persistence, corrupted data recovery, quota handling, and safe backups.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { Store, STORAGE_KEY, CORRUPTED_KEY } from '../src/store';
+import { Store, STORAGE_KEY, BACKUP_KEY, CORRUPTED_KEY } from '../src/store';
+import { showBanner } from '../src/main';
 
 describe('Storage persistence and corruption recovery', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.restoreAllMocks();
+    document.body.innerHTML = `
+      <div id="status-banner" role="status" aria-live="polite" class="status-banner hidden"></div>
+      <div id="editor-root"></div>
+      <div id="preview-root"></div>
+      <button id="restore-backup" class="hidden"></button>
+    `;
   });
 
   it('initializes with a valid default passport when storage is empty', () => {
@@ -23,10 +30,8 @@ describe('Storage persistence and corruption recovery', () => {
   });
 
   it('safely recovers when storage contains the string "null"', () => {
-    // When localStorage contains "null"
     localStorage.setItem(STORAGE_KEY, 'null');
 
-    // Creating Store must not crash or throw TypeError!
     expect(() => new Store()).not.toThrow();
 
     const store = new Store();
@@ -46,8 +51,6 @@ describe('Storage persistence and corruption recovery', () => {
     const notice = store.getCorruptedNotice();
     expect(notice).not.toBeNull();
     expect(notice?.rawCorruptedData).toBe(brokenJson);
-
-    // Assert that corrupted raw data was preserved in the corrupted key
     expect(localStorage.getItem(CORRUPTED_KEY)).toBe(brokenJson);
   });
 
@@ -71,14 +74,12 @@ describe('Storage persistence and corruption recovery', () => {
       }
     });
 
-    // Mock localStorage.setItem to throw QuotaExceededError
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       const err = new Error('Quota exceeded');
       err.name = 'QuotaExceededError';
       throw err;
     });
 
-    // Updating field attempts to save
     store.updateField('identity', 'systemName', 'New System Name');
 
     expect(storageErrorSpy).toHaveBeenCalled();
@@ -94,14 +95,14 @@ describe('Storage persistence and corruption recovery', () => {
     expect(store.hasBackup()).toBe(false);
 
     // Load demo data
-    store.loadDemoData();
+    const result = store.loadDemoData();
+    expect(result.success).toBe(true);
+    expect(result.backedUp).toBe(true);
 
-    // Must have created a backup
     expect(store.hasBackup()).toBe(true);
     const rawBackup = store.getBackupRaw();
     expect(rawBackup).toContain('User Important System');
 
-    // And active passport is now demo
     expect(store.getPassport().identity.systemName).toBe('EduAssist AI');
 
     // Restore backup
@@ -115,10 +116,124 @@ describe('Storage persistence and corruption recovery', () => {
     store.updateField('identity', 'systemName', 'Custom AI');
     store.updateField('identity', 'purpose', 'Custom purpose');
 
-    store.reset();
+    const result = store.reset();
+    expect(result.success).toBe(true);
+    expect(result.backedUp).toBe(true);
 
     expect(store.getPassport().identity.systemName).toBe('');
     expect(store.hasBackup()).toBe(true);
     expect(store.getBackupRaw()).toContain('Custom AI');
+  });
+
+  it('blocks destructive loadDemoData when backup creation fails (e.g. quota exceeded) and preserves existing data', () => {
+    const store = new Store();
+    store.updateField('identity', 'systemName', 'Precious Model Governance Record');
+    store.updateField('identity', 'owner', 'Risk & Compliance Lead');
+
+    // Mock localStorage.setItem to fail when attempting to write BACKUP_KEY
+    const originalSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, val: string) => {
+      if (key === BACKUP_KEY) {
+        const err = new Error('Quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      return originalSetItem.call(localStorage, key, val);
+    });
+
+    const result = store.loadDemoData();
+
+    // Must be blocked!
+    expect(result.success).toBe(false);
+    expect(result.backedUp).toBe(false);
+    expect(result.error).toContain('Safety backup failed');
+    expect(result.error).toContain('export');
+
+    // Existing data must remain completely intact!
+    expect(store.getPassport().identity.systemName).toBe('Precious Model Governance Record');
+    expect(store.getPassport().identity.owner).toBe('Risk & Compliance Lead');
+  });
+
+  it('blocks destructive reset when backup creation fails and preserves existing data', () => {
+    const store = new Store();
+    store.updateField('identity', 'systemName', 'Irreplaceable Enterprise Governance Record');
+
+    const originalSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, val: string) => {
+      if (key === BACKUP_KEY) {
+        const err = new Error('Storage write failed');
+        err.name = 'SecurityError';
+        throw err;
+      }
+      return originalSetItem.call(localStorage, key, val);
+    });
+
+    const result = store.reset();
+
+    expect(result.success).toBe(false);
+    expect(result.backedUp).toBe(false);
+    expect(result.error).toContain('Safety backup failed');
+
+    // Data must not have been reset
+    expect(store.getPassport().identity.systemName).toBe('Irreplaceable Enterprise Governance Record');
+  });
+
+  it('blocks destructive importJSON when backup creation fails and preserves existing data', () => {
+    const store = new Store();
+    store.updateField('identity', 'systemName', 'Active Mission-Critical System');
+
+    const validNewJson = JSON.stringify({
+      id: 'new-system-1',
+      identity: { systemName: 'Incoming Imported System' },
+    });
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string) => {
+      if (key === BACKUP_KEY) {
+        const err = new Error('Quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+    });
+
+    const result = store.importJSON(validNewJson);
+
+    expect(result.success).toBe(false);
+    expect(result.backedUp).toBe(false);
+    expect(result.errors[0]).toContain('Safety backup failed');
+
+    // Existing record must NOT have been replaced
+    expect(store.getPassport().identity.systemName).toBe('Active Mission-Critical System');
+  });
+
+  it('handles preserveCorruptedData cleanly even if recovery storage write throws an exception', () => {
+    // Mock setItem to fail on corrupted key write
+    const originalSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, val: string) => {
+      if (key === CORRUPTED_KEY) {
+        const err = new Error('Quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      return originalSetItem.call(localStorage, key, val);
+    });
+
+    localStorage.setItem(STORAGE_KEY, 'corrupted{json');
+    const store = new Store();
+
+    const notice = store.getCorruptedNotice();
+    expect(notice).not.toBeNull();
+    // Must accurately indicate that recovery write failed and data is in memory, not falsely claiming it was saved
+    expect(notice?.message).toContain('Recovery storage write failed');
+    expect(notice?.rawCorruptedData).toBe('corrupted{json');
+  });
+
+  it('banner displays error and does not falsely claim success when backup fails', () => {
+    showBanner('Safety backup failed (storage full). Demo data was not loaded.', 'error', true);
+
+    const banner = document.getElementById('status-banner')!;
+    expect(banner.classList.contains('error')).toBe(true);
+    expect(banner.classList.contains('success')).toBe(false);
+    expect(banner.textContent).toContain('Safety backup failed');
+    expect(banner.textContent).not.toContain('Previous passport was backed up');
   });
 });
