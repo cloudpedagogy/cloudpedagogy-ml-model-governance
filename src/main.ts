@@ -905,10 +905,13 @@ export function initApp(): void {
   renderPreview();
   updateBackupButtonVisibility();
 
-  // Check for startup notices (e.g. corrupted storage recovery)
+  // Check for startup notices (e.g. corrupted storage recovery or migration errors)
   const corruptedNotice = store.getCorruptedNotice();
+  const startupStorageError = store.getLastStorageError();
   if (corruptedNotice) {
     showBanner(corruptedNotice.message, 'warning', true);
+  } else if (startupStorageError) {
+    showBanner(startupStorageError, 'warning', true);
   } else if (store.isMigrationCompleted()) {
     showBanner('Successfully migrated legacy passport into multi-system registry. Original data preserved.', 'info');
   }
@@ -929,9 +932,17 @@ export function initApp(): void {
   deleteSystemBtn?.addEventListener('click', () => {
     const current = store.getPassport();
     const systemName = current.identity?.systemName?.trim() || 'Untitled AI System';
-    const ok = window.confirm(
-      `Are you sure you want to delete "${systemName}"? A recovery backup will be preserved in local storage.`
-    );
+    const isPopulated = isPassportPopulated(current);
+    const hasPrior = store.hasBackup();
+
+    let confirmMsg = `Are you sure you want to delete "${systemName}"?`;
+    if (isPopulated) {
+      confirmMsg += hasPrior
+        ? ' Note: This will replace your previous recovery backup. Only the most recently deleted passport is recoverable.'
+        : ' A recovery backup of this passport will be preserved in local storage.';
+    }
+
+    const ok = window.confirm(confirmMsg);
     if (!ok) return;
 
     const result = store.deletePassport(current.id);

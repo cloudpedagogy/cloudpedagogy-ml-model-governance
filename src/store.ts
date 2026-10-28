@@ -84,24 +84,25 @@ export class Store {
       try {
         const parsedLegacy = JSON.parse(legacyRaw);
         const validation = validatePassport(parsedLegacy);
-
         if (validation.valid && validation.passport) {
           const legacyPassport = validation.passport;
-
-          // Preserve legacy data safely into migration backup before modifying registry
-          try {
-            localStorage.setItem(LEGACY_MIGRATION_BACKUP_KEY, legacyRaw);
-          } catch (migErr) {
-            console.warn('Could not write legacy migration backup:', migErr);
-          }
-
           const migratedRegistry: PassportRegistry = {
             version: 2,
             activeId: legacyPassport.id,
             passports: [legacyPassport],
           };
 
-          // Validate and verify write before marking migration complete
+          // 2a. Preserve legacy data safely into migration backup before modifying registry
+          try {
+            localStorage.setItem(LEGACY_MIGRATION_BACKUP_KEY, legacyRaw);
+          } catch (migErr) {
+            console.warn('Could not write legacy migration backup:', migErr);
+            this.migrationCompleted = false;
+            this.lastStorageError = 'Migration safety backup could not be saved to browser storage (storage full or unavailable). Registry migration was not committed to storage to protect legacy data. Your legacy passport is loaded in memory; please export to JSON.';
+            return migratedRegistry;
+          }
+
+          // 2b. Validate and verify authoritative registry storage write
           try {
             localStorage.setItem(REGISTRY_STORAGE_KEY, JSON.stringify(migratedRegistry));
             const readBack = localStorage.getItem(REGISTRY_STORAGE_KEY);
@@ -109,9 +110,11 @@ export class Store {
               this.migrationCompleted = true;
               return migratedRegistry;
             }
+            throw new Error('Registry write verification failed');
           } catch (writeErr) {
             console.error('Failed to write migrated registry to storage:', writeErr);
-            // Even if write failed, return memory migrated registry so user sees their data!
+            this.migrationCompleted = false;
+            this.lastStorageError = 'Migration to multi-system registry could not be saved to local storage. Your legacy record and migration backup remain intact in browser storage. Please export to JSON.';
             return migratedRegistry;
           }
         } else {
@@ -235,17 +238,28 @@ export class Store {
     }
 
     const targetPassport = this.registry.passports[index];
-
-    // Protective backup of the passport being deleted
+    const systemName = targetPassport.identity?.systemName?.trim() || 'Untitled AI System';
+    const isPopulated = isPassportPopulated(targetPassport);
     let backedUp = false;
-    try {
-      localStorage.setItem(DELETED_BACKUP_KEY, JSON.stringify(targetPassport));
-      localStorage.setItem(BACKUP_KEY, JSON.stringify(targetPassport));
-      backedUp = true;
-    } catch (e) {
-      console.warn('Could not store deleted passport backup:', e);
+
+    // Protective backup before deleting populated data
+    if (isPopulated) {
+      try {
+        localStorage.setItem(DELETED_BACKUP_KEY, JSON.stringify(targetPassport));
+        localStorage.setItem(BACKUP_KEY, JSON.stringify(targetPassport));
+        backedUp = true;
+        this.notify({ type: 'backup-changed' });
+      } catch (e) {
+        console.error('Failed to create protective deletion backup:', e);
+        return {
+          success: false,
+          backedUp: false,
+          message: 'Safety backup failed (storage full or unavailable). Passport was not deleted to prevent data loss. Please export your passport to JSON first.',
+        };
+      }
     }
 
+    // Deletion proceeds only after protective backup succeeds (or record was default/unpopulated)
     this.registry.passports.splice(index, 1);
 
     // If no passports remain, create a fresh default passport
@@ -263,8 +277,8 @@ export class Store {
       success: true,
       backedUp,
       message: backedUp
-        ? 'Passport deleted. A safety recovery backup was preserved.'
-        : 'Passport deleted.',
+        ? `Passport "${systemName}" deleted. A safety recovery backup was preserved (replaces any prior backup).`
+        : `Passport "${systemName}" deleted.`,
     };
   }
 
@@ -315,24 +329,34 @@ export class Store {
         return { success: false, message: 'Backup data was corrupted or invalid.' };
       }
 
-      // Snapshot current data into backup before restoring
+      // Snapshot current data into backup before restoring if populated
       this.createBackup();
 
       const restored = validation.passport;
       restored.updatedAt = new Date().toISOString();
 
-      // Check if restored passport matches active or should replace active
-      const activeIdx = this.registry.passports.findIndex(p => p.id === this.registry.activeId);
-      if (activeIdx !== -1) {
-        this.registry.passports[activeIdx] = restored;
+      // Check if restored passport matches an existing system in registry
+      const existingIdx = this.registry.passports.findIndex(p => p.id === restored.id);
+      if (existingIdx !== -1) {
+        // Restoring a backup of an existing system (e.g. after reset or demo load)
+        this.registry.passports[existingIdx] = restored;
+        this.registry.activeId = restored.id;
       } else {
-        this.registry.passports.push(restored);
+        // Restoring a deleted system that is no longer in registry
+        const active = this.getPassport();
+        if (this.registry.passports.length === 1 && !isPassportPopulated(active)) {
+          // Replace empty placeholder default
+          this.registry.passports = [restored];
+        } else {
+          // Re-insert into registry without overwriting other systems
+          this.registry.passports.push(restored);
+        }
         this.registry.activeId = restored.id;
       }
 
       this.save();
       this.notify({ type: 'full-replace' });
-      return { success: true, message: 'Passport successfully restored from backup.' };
+      return { success: true, message: `Passport "${restored.identity?.systemName || 'Restored System'}" successfully restored from backup.` };
     } catch (e) {
       console.error('Failed to restore backup:', e);
       return { success: false, message: 'Failed to restore backup.' };
@@ -927,26 +951,63 @@ export class Store {
 
   private save(): void {
     const active = this.getPassport();
-    try {
-      // 1. Save multi-system registry
-      localStorage.setItem(REGISTRY_STORAGE_KEY, JSON.stringify(this.registry));
-      // 2. Also keep STORAGE_KEY synchronized with active passport for legacy tools/backward compatibility
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(active));
 
-      if (this.lastStorageError) {
-        this.lastStorageError = null;
-        this.notify({ type: 'storage-error', message: '' });
-      }
+    // 1. Authoritative write: versioned multi-system registry
+    try {
+      localStorage.setItem(REGISTRY_STORAGE_KEY, JSON.stringify(this.registry));
     } catch (err: any) {
-      console.error('Failed to save registry to localStorage:', err);
+      console.error('Failed to save authoritative registry to localStorage:', err);
       const isQuota = err?.name === 'QuotaExceededError' || err?.code === 22 || err?.number === -2147024882;
       this.lastStorageError = isQuota
-        ? 'Browser storage quota exceeded. Your changes cannot be saved locally. Please export to JSON to prevent data loss.'
-        : 'Failed to write to browser local storage. Please export your passport to JSON to avoid data loss.';
+        ? 'Browser storage quota exceeded. Authoritative registry could not be saved locally. Please export to JSON to prevent data loss.'
+        : 'Failed to write authoritative registry to browser local storage. Please export your passport to JSON to avoid data loss.';
       this.notify({
         type: 'storage-error',
         message: this.lastStorageError,
       });
+      return; // If authoritative write fails, do not attempt secondary sync or report success
+    }
+
+    // 2. Compatibility synchronization: keep legacy key in sync with active passport
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(active));
+    } catch (legacyErr: any) {
+      console.warn('Authoritative registry was saved, but legacy compatibility key sync failed:', legacyErr);
+      const isQuota = legacyErr?.name === 'QuotaExceededError' || legacyErr?.code === 22 || legacyErr?.number === -2147024882;
+      // Do NOT roll back authoritative registry! But notify of partial compatibility sync failure.
+      this.lastStorageError = isQuota
+        ? 'Authoritative registry was saved, but browser storage limit prevented syncing the legacy single-passport key.'
+        : 'Authoritative registry was saved, but syncing the legacy single-passport key failed.';
+      this.notify({
+        type: 'storage-error',
+        message: this.lastStorageError,
+      });
+      return;
+    }
+
+    // Both writes succeeded cleanly
+    if (this.lastStorageError) {
+      this.lastStorageError = null;
+      this.notify({ type: 'storage-error', message: '' });
+    }
+  }
+
+  /**
+   * Safely attempts to reconcile/refresh the legacy compatibility key (STORAGE_KEY)
+   * with the authoritative active passport.
+   */
+  public reconcileLegacyStorage(): boolean {
+    try {
+      const active = this.getPassport();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(active));
+      if (this.lastStorageError?.includes('legacy')) {
+        this.lastStorageError = null;
+        this.notify({ type: 'storage-error', message: '' });
+      }
+      return true;
+    } catch (e) {
+      console.warn('Manual reconciliation of legacy storage key failed:', e);
+      return false;
     }
   }
 

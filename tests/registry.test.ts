@@ -22,6 +22,7 @@ import {
   store as singletonStore,
   STORAGE_KEY,
   REGISTRY_STORAGE_KEY,
+  BACKUP_KEY,
   DELETED_BACKUP_KEY,
   LEGACY_MIGRATION_BACKUP_KEY,
 } from '../src/store';
@@ -430,5 +431,258 @@ describe('Batch 2 Multi-System Registry & Core Governance Capabilities', () => {
 
     // Focus remains on active input
     expect(document.activeElement).toBe(descTextarea);
+  });
+
+  // 14. Targeted Batch 2 Acceptance Corrections: Block deletion on backup failure (quota exhaustion)
+  it('blocks deletion when protective backup fails due to quota exhaustion and preserves registry and active system', () => {
+    const store = new Store();
+    const sys1 = store.getPassport();
+    sys1.identity.systemName = 'Alpha Critical System';
+    sys1.identity.owner = 'Admin Lead';
+
+    store.createPassport('Beta System');
+    expect(store.getPassports().length).toBe(2);
+
+    store.setActivePassport(sys1.id);
+    expect(store.getActiveId()).toBe(sys1.id);
+
+    // Mock localStorage.setItem to throw QuotaExceededError when saving DELETED_BACKUP_KEY or BACKUP_KEY
+    const origSetItem = localStorage.setItem.bind(localStorage);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === DELETED_BACKUP_KEY || key === BACKUP_KEY) {
+        const err = new Error('Quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      return origSetItem(key, value);
+    });
+
+    const result = store.deletePassport(sys1.id);
+
+    expect(result.success).toBe(false);
+    expect(result.backedUp).toBe(false);
+    expect(result.message).toContain('Safety backup failed');
+    expect(result.message).toContain('Passport was not deleted to prevent data loss');
+    expect(result.message).toContain('export your passport to JSON');
+
+    // System must NOT have been deleted
+    expect(store.getPassports().length).toBe(2);
+    expect(store.getActiveId()).toBe(sys1.id);
+    expect(store.getPassport().identity.systemName).toBe('Alpha Critical System');
+  });
+
+  // 15. Block deletion on protective backup failure due to unavailable storage (SecurityError)
+  it('blocks deletion when protective backup fails due to unavailable storage (SecurityError)', () => {
+    const store = new Store();
+    store.updateField('identity', 'systemName', 'Protected Production System');
+    store.createPassport('Secondary System');
+
+    const protectedId = store.getPassports()[0].id;
+    store.setActivePassport(protectedId);
+
+    const origSetItem = localStorage.setItem.bind(localStorage);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === DELETED_BACKUP_KEY || key === BACKUP_KEY) {
+        const err = new Error('Storage disabled');
+        err.name = 'SecurityError';
+        throw err;
+      }
+      return origSetItem(key, value);
+    });
+
+    const result = store.deletePassport(protectedId);
+
+    expect(result.success).toBe(false);
+    expect(result.backedUp).toBe(false);
+    expect(store.getPassports().length).toBe(2);
+    expect(store.getActiveId()).toBe(protectedId);
+    expect(store.getPassport().identity.systemName).toBe('Protected Production System');
+  });
+
+  // 16. Successful deletion and restoration into registry without overwriting existing systems
+  it('successfully deletes a passport and restores it back into registry without overwriting existing systems', () => {
+    const store = new Store();
+    const sysAId = store.getActiveId();
+    store.updateField('identity', 'systemName', 'System A');
+    store.updateField('identity', 'owner', 'Owner A');
+
+    const sysB = store.createPassport('System B');
+    expect(store.getPassports().length).toBe(2);
+
+    // Delete System A
+    const delResult = store.deletePassport(sysAId);
+    expect(delResult.success).toBe(true);
+    expect(delResult.backedUp).toBe(true);
+    expect(store.getPassports().length).toBe(1);
+    expect(store.getActiveId()).toBe(sysB.id);
+
+    // Restore the deleted System A
+    const restoreResult = store.restoreBackup();
+    expect(restoreResult.success).toBe(true);
+    expect(restoreResult.message).toContain('System A');
+
+    // Both systems must exist in registry! System B must NOT have been overwritten
+    expect(store.getPassports().length).toBe(2);
+    expect(store.getActiveId()).toBe(sysAId);
+    expect(store.getPassport().identity.systemName).toBe('System A');
+
+    const other = store.getPassports().find(p => p.id === sysB.id);
+    expect(other).toBeDefined();
+    expect(other?.identity.systemName).toBe('System B');
+  });
+
+  // 17. Consecutive deletions replace single-snapshot deletion backup and restore latest
+  it('consecutive deletions replace deletion backup and transparently restore the latest deleted system', () => {
+    const store = new Store();
+    const sys1Id = store.getActiveId();
+    store.updateField('identity', 'systemName', 'First Deleted System');
+
+    const sys2 = store.createPassport('Second Deleted System');
+    store.createPassport('Surviving System');
+
+    expect(store.getPassports().length).toBe(3);
+
+    // Delete First System
+    const del1 = store.deletePassport(sys1Id);
+    expect(del1.success).toBe(true);
+    expect(localStorage.getItem(DELETED_BACKUP_KEY)).toContain('First Deleted System');
+
+    // Delete Second System consecutively
+    const del2 = store.deletePassport(sys2.id);
+    expect(del2.success).toBe(true);
+    expect(del2.message).toContain('replaces any prior backup');
+
+    // Deleted backup now contains Second Deleted System
+    expect(localStorage.getItem(DELETED_BACKUP_KEY)).toContain('Second Deleted System');
+    expect(localStorage.getItem(DELETED_BACKUP_KEY)).not.toContain('First Deleted System');
+
+    // Restore backup recovers the latest deleted system
+    const restore = store.restoreBackup();
+    expect(restore.success).toBe(true);
+    expect(store.getPassport().identity.systemName).toBe('Second Deleted System');
+    expect(store.getPassports().length).toBe(2); // Surviving System + Second Deleted System
+  });
+
+  // 18. Authoritative registry write succeeds but legacy-key write fails (partial write failure)
+  it('detects partial write failure when registry write succeeds but legacy-key write fails without rolling back registry', () => {
+    const store = new Store();
+    expect(store.getLastStorageError()).toBeNull();
+
+    const origSetItem = localStorage.setItem.bind(localStorage);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === STORAGE_KEY) {
+        const err = new Error('Quota exceeded on legacy key');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      return origSetItem(key, value);
+    });
+
+    store.updateField('identity', 'systemName', 'Authoritative New Name');
+
+    // Authoritative registry MUST have been written and NOT rolled back
+    const regRaw = localStorage.getItem(REGISTRY_STORAGE_KEY);
+    expect(regRaw).toContain('Authoritative New Name');
+
+    // Partial sync error is reported
+    const err = store.getLastStorageError();
+    expect(err).not.toBeNull();
+    expect(err).toContain('Authoritative registry was saved, but browser storage limit prevented syncing the legacy single-passport key');
+
+    // Reconcile legacy storage when storage frees up
+    vi.restoreAllMocks();
+    const reconciled = store.reconcileLegacyStorage();
+    expect(reconciled).toBe(true);
+    expect(localStorage.getItem(STORAGE_KEY)).toContain('Authoritative New Name');
+    expect(store.getLastStorageError()).toBeNull();
+  });
+
+  // 19. Migration write failure preserves legacy record and marks migration incomplete
+  it('handles migration write failure by preserving legacy storage key and marking migration incomplete', () => {
+    const legacyPassport = {
+      id: 'legacy-safe-id',
+      identity: { systemName: 'Legacy Precious Data', owner: 'Owner' },
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(legacyPassport));
+
+    const origSetItem = localStorage.setItem.bind(localStorage);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === REGISTRY_STORAGE_KEY) {
+        throw new Error('Disk full on registry key');
+      }
+      return origSetItem(key, value);
+    });
+
+    const store = new Store();
+
+    // Migration must NOT be marked complete
+    expect(store.isMigrationCompleted()).toBe(false);
+    expect(store.getLastStorageError()).toContain('Migration to multi-system registry could not be saved to local storage');
+
+    // Legacy record in STORAGE_KEY is intact
+    expect(localStorage.getItem(STORAGE_KEY)).toContain('Legacy Precious Data');
+
+    // Migration backup was preserved
+    expect(localStorage.getItem(LEGACY_MIGRATION_BACKUP_KEY)).toContain('Legacy Precious Data');
+
+    // In-memory passport retains legacy data rather than being replaced with blank defaults
+    expect(store.getPassport().identity.systemName).toBe('Legacy Precious Data');
+  });
+
+  // 20. Migration backup failure aborts registry commit and preserves legacy record
+  it('handles migration backup failure without silent corruption or destructive write', () => {
+    const legacyPassport = {
+      id: 'legacy-backup-fail-id',
+      identity: { systemName: 'Legacy No Backup Data', owner: 'Owner' },
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(legacyPassport));
+
+    const origSetItem = localStorage.setItem.bind(localStorage);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === LEGACY_MIGRATION_BACKUP_KEY) {
+        const err = new Error('Quota exceeded for migration backup');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      return origSetItem(key, value);
+    });
+
+    const store = new Store();
+
+    // Migration must NOT be marked complete and registry write was not committed
+    expect(store.isMigrationCompleted()).toBe(false);
+    expect(store.getLastStorageError()).toContain('Migration safety backup could not be saved to browser storage');
+    expect(localStorage.getItem(REGISTRY_STORAGE_KEY)).toBeNull();
+
+    // Legacy record in STORAGE_KEY is still intact
+    expect(localStorage.getItem(STORAGE_KEY)).toContain('Legacy No Backup Data');
+
+    // Existing valid record is loaded in memory, not replaced with blank defaults
+    expect(store.getPassport().identity.systemName).toBe('Legacy No Backup Data');
+  });
+
+  // 21. No false success notices when deletion is blocked
+  it('ensures no false success notices are emitted when deletion is blocked', () => {
+    const store = new Store();
+    store.updateField('identity', 'systemName', 'Populated System');
+    const sysId = store.getActiveId();
+
+    let fullReplaceNotified = false;
+    store.subscribe(event => {
+      if (event.type === 'full-replace') fullReplaceNotified = true;
+    });
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string) => {
+      if (key === DELETED_BACKUP_KEY || key === BACKUP_KEY) {
+        throw new Error('Storage write failed');
+      }
+    });
+
+    const result = store.deletePassport(sysId);
+
+    expect(result.success).toBe(false);
+    expect(fullReplaceNotified).toBe(false);
+    expect(result.message).not.toContain('deleted.');
+    expect(result.message).toContain('Passport was not deleted');
   });
 });
