@@ -12,14 +12,20 @@
       <header>
         <div class="left">
           <a href="https://www.cloudpedagogy.com/" target="_blank" rel="noopener noreferrer" class="brand-link">CloudPedagogy</a>
+          <div class="registry-controls" id="registry-controls">
+            <label for="system-selector" class="sr-only">Active AI System</label>
+            <select id="system-selector" aria-label="Select AI System Passport"></select>
+            <button type="button" id="new-system-btn" title="Create a new AI System Passport">+ New System</button>
+            <button type="button" id="delete-system-btn" title="Delete current AI System Passport">Delete</button>
+          </div>
         </div>
         <div class="actions">
-          <button id="load-demo">Load Demo</button>
-          <button id="reset-passport">Reset</button>
-          <button id="restore-backup" class="hidden">Restore Backup</button>
-          <button id="import-json">Import JSON</button>
-          <button id="export-json">Export JSON</button>
-          <button id="export-markdown" class="primary">Export Markdown</button>
+          <button type="button" id="load-demo">Load Demo</button>
+          <button type="button" id="reset-passport">Reset</button>
+          <button type="button" id="restore-backup" class="hidden">Restore Backup</button>
+          <button type="button" id="import-json">Import JSON</button>
+          <button type="button" id="export-json">Export JSON</button>
+          <button type="button" id="export-markdown" class="primary">Export Markdown</button>
         </div>
       </header>
       <div id="status-banner" role="status" aria-live="polite" class="status-banner hidden"></div>

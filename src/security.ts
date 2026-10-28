@@ -58,14 +58,13 @@ export function sanitizeUrl(rawUrl: unknown): string {
   }
 
   try {
-    const base = typeof window !== 'undefined' && window.location ? window.location.href : 'http://localhost';
-    const parsed = new URL(trimmed, base);
+    const parsed = new URL(trimmed);
     const protocol = parsed.protocol.toLowerCase();
     if (protocol === 'http:' || protocol === 'https:' || protocol === 'mailto:') {
       return parsed.href;
     }
   } catch {
-    // If URL parsing fails, reject
+    // If URL parsing fails, it's not a valid URL (e.g. non-URL identifier like DOC-123)
   }
 
   return '';

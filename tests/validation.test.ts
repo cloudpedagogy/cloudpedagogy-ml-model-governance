@@ -60,6 +60,8 @@ describe('Schema validation and legacy passport compatibility', () => {
     expect(result.valid).toBe(true);
     expect(result.passport?.governance.approvalStatus).toBe('Draft');
     expect(result.warnings.some(w => w.includes('approvalStatus'))).toBe(true);
+    // Preserves original status so it is recoverable
+    expect((result.passport?.governance as any)._originalApprovalStatus).toBe('Pending Certification');
   });
 
   it('preserves unknown valid legacy extension properties on passport object', () => {
